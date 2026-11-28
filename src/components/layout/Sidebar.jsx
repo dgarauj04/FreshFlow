@@ -1,6 +1,19 @@
 import React from 'react';
-import { LayoutDashboard, ClipboardList, History, Store, Leaf, ChevronLeft, ChevronRight, X, CircleUserRound } from 'lucide-react';
-import logoFreshFlow from "../../assets/freshflow-logo.png";
+import {
+  LayoutDashboard,
+  ClipboardList,
+  History,
+  Store,
+  Leaf,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  CircleUserRound,
+  FileSpreadsheet,
+  ExternalLink,
+} from 'lucide-react';
+import logoFreshFlow from '../../assets/freshflow-logo.png';
+import { GOOGLE_SHEETS_URL } from '../../services/api';
 
 export default function Sidebar({
   activeTab,
@@ -57,8 +70,8 @@ export default function Sidebar({
             }`}
           >
             {/* Ícone/Logo sempre visível */}
-            <div className="w-14 h-14 rounded-xl  flex items-center justify-center flex-shrink-0">
-              <img src={logoFreshFlow} alt="FreshFlow Logo"  />
+            <div className="w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0">
+              <img src={logoFreshFlow} alt="FreshFlow Logo" />
             </div>
 
             {/* Texto só na versão expandida */}
@@ -134,16 +147,59 @@ export default function Sidebar({
           </nav>
         </div>
 
-        {/* Rodapé */}
+        {/* Rodapé: Conexão Sheets + Perfil + Colapso */}
         <div>
+          {/* Card de Vinculação com o Banco de Dados Google Sheets */}
+          {!isCollapsed ? (
+            <div className="px-3 pb-2">
+              <a
+                href={GOOGLE_SHEETS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs text-[#E2F0F7] transition-all group shadow-xs"
+                title="Abrir planilha oficial no Google Sheets"
+              >
+                <div className="flex items-center gap-2 overflow-hidden">
+                  <div className="w-7 h-7 rounded-lg bg-[#107C41] flex items-center justify-center text-white flex-shrink-0 shadow-xs">
+                    <FileSpreadsheet className="w-4 h-4" />
+                  </div>
+                  <div className="overflow-hidden">
+                    <span className="font-semibold block text-white truncate leading-tight group-hover:text-[#D9ED92] transition-colors">
+                      Banco Google Sheets
+                    </span>
+                    <span className="text-[10px] text-[#D9ED92] block leading-tight">
+                      Sincronizado via Make
+                    </span>
+                  </div>
+                </div>
+                <ExternalLink className="w-3.5 h-3.5 text-[#E2F0F7]/70 group-hover:text-white flex-shrink-0 ml-1" />
+              </a>
+            </div>
+          ) : (
+            <div className="flex justify-center pb-2">
+              <a
+                href={GOOGLE_SHEETS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/15 flex items-center justify-center text-[#D9ED92] transition-colors relative group"
+                title="Abrir Google Sheets no navegador"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span className="absolute left-full ml-3 px-2.5 py-1.5 bg-[#184E77] text-white text-xs rounded-lg shadow-lg whitespace-nowrap pointer-events-none opacity-0 group-hover:opacity-100 z-50">
+                  Banco Google Sheets
+                </span>
+              </a>
+            </div>
+          )}
+
           {/* Rodapé da gerente */}
           <div className={`p-4 bg-[#184E77] border-t border-white/10 ${isCollapsed ? 'flex justify-center' : ''}`}>
             {isCollapsed ? (
-              /* Avatar compacto */
               <div
                 className="w-9 h-9 rounded-full bg-[#52B69A] text-white flex items-center justify-center font-bold text-xs shadow-inner flex-shrink-0"
-                title="Célia — Gerente de Setor"
+                title="Dona Célia — Gerente de Setor"
               >
+                <CircleUserRound size={20} />
               </div>
             ) : (
               <>
@@ -153,7 +209,7 @@ export default function Sidebar({
                   </div>
                   <div className="overflow-hidden">
                     <h4 className="text-sm font-semibold text-white leading-tight truncate">
-                      Célia
+                      Dona Célia
                     </h4>
                     <p className="text-xs text-[#E2F0F7]/70 leading-tight">
                       Gerente de Setor
@@ -162,7 +218,7 @@ export default function Sidebar({
                 </div>
                 <div className="mt-3 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/10 text-xs text-[#E2F0F7]">
                   <span className="w-2 h-2 rounded-full bg-[#99D98C] animate-pulse flex-shrink-0" />
-                  <span className="truncate font-medium">Loja Piloto 01 · Operando</span>
+                  <span className="truncate font-medium">Loja Piloto 01 · Make Ativo</span>
                 </div>
               </>
             )}
@@ -209,9 +265,9 @@ export default function Sidebar({
         <div>
           <div className="h-16 flex items-center justify-between px-5 border-b border-white/10">
             <div className="flex items-center gap-3">
-                <div className="w-14 h-14 rounded-xl  flex items-center justify-center flex-shrink-0">
-                  <img src={logoFreshFlow} alt="FreshFlow Logo"  />
-                </div>
+              <div className="w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0">
+                <img src={logoFreshFlow} alt="FreshFlow Logo" />
+              </div>
               <div>
                 <span className="text-xl font-bold tracking-tight text-white block leading-tight">
                   FreshFlow
@@ -271,20 +327,46 @@ export default function Sidebar({
           </nav>
         </div>
 
-        {/* Rodapé mobile */}
-        <div className="p-4 bg-[#184E77] border-t border-white/10">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-[#52B69A] text-white flex items-center justify-center font-bold text-sm shadow-inner flex-shrink-0">
-              <CircleUserRound size={24} />
-            </div>
-            <div className="overflow-hidden">
-              <h4 className="text-sm font-semibold text-white leading-tight truncate">Célia</h4>
-              <p className="text-xs text-[#E2F0F7]/70 leading-tight">Gerente de Setor</p>
-            </div>
+        {/* Rodapé mobile com link Sheets */}
+        <div>
+          <div className="px-3 pb-2">
+            <a
+              href={GOOGLE_SHEETS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs text-[#E2F0F7] transition-all group"
+            >
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-[#107C41] flex items-center justify-center text-white flex-shrink-0 shadow-xs">
+                  <FileSpreadsheet className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="font-semibold block text-white leading-tight">
+                    Banco Google Sheets
+                  </span>
+                  <span className="text-[10px] text-[#D9ED92] block leading-tight">
+                    Sincronizado via Make
+                  </span>
+                </div>
+              </div>
+              <ExternalLink className="w-3.5 h-3.5 text-[#E2F0F7]/70" />
+            </a>
           </div>
-          <div className="mt-3 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/10 text-xs text-[#E2F0F7]">
-            <span className="w-2 h-2 rounded-full bg-[#99D98C] animate-pulse flex-shrink-0" />
-            <span className="truncate font-medium">Loja Piloto 01 · Operando</span>
+
+          <div className="p-4 bg-[#184E77] border-t border-white/10">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#52B69A] text-white flex items-center justify-center font-bold text-sm shadow-inner flex-shrink-0">
+                <CircleUserRound size={24} />
+              </div>
+              <div className="overflow-hidden">
+                <h4 className="text-sm font-semibold text-white leading-tight truncate">Dona Célia</h4>
+                <p className="text-xs text-[#E2F0F7]/70 leading-tight">Gerente de Setor</p>
+              </div>
+            </div>
+            <div className="mt-3 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/10 text-xs text-[#E2F0F7]">
+              <span className="w-2 h-2 rounded-full bg-[#99D98C] animate-pulse flex-shrink-0" />
+              <span className="truncate font-medium">Loja Piloto 01 · Make Ativo</span>
+            </div>
           </div>
         </div>
       </aside>
