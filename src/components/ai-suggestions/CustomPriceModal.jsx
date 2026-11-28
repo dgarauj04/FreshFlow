@@ -11,7 +11,10 @@ export default function CustomPriceModal({
   if (!product) return null;
 
   const originalPrice = product.precoOriginal || 0;
-  const minPrice = product.precoMinimo || originalPrice * 0.4;
+  const minPrice = Math.max(
+    product.precoMinimo || 0,
+    Math.ceil(originalPrice * 100 * (1 - MAX_DISCOUNT_PERCENT / 100)) / 100
+  );
   const suggestedPrice = product.sugestaoIA?.precoSugerido || originalPrice * 0.7;
 
   const [priceInput, setPriceInput] = useState(suggestedPrice.toFixed(2));

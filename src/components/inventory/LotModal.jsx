@@ -53,14 +53,9 @@ export default function LotModal({
     return `LOTE-${prefix}-0${randomSeq}`;
   };
 
-  // Atualiza marca padrão e código ao mudar categoria se estiverem nos padrões
+  // Atualiza categoria e gera novo código de lote
   const handleCategoryChange = (cat) => {
     setCategoria(cat);
-    if (marca.includes('Carrefort') || marca.includes('Laticínios') || marca.includes('Horta')) {
-      if (cat === 'Padaria') setMarca('Padaria Carrefort');
-      else if (cat === 'Frios e Laticínios') setMarca('Laticínios Serra');
-      else setMarca('Horta Viva');
-    }
     setLote(generateLotCode(cat));
   };
 

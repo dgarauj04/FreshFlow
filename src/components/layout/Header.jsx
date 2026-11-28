@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Search, Plus, Menu, X, ChevronDown } from 'lucide-react';
+import { Search, Plus, Menu, X, ChevronDown, FileSpreadsheet, ExternalLink } from 'lucide-react';
+import { GOOGLE_SHEETS_URL } from '../../services/api';
 
 export default function Header({
   activeTab,
@@ -137,8 +138,21 @@ export default function Header({
           </div>
         </div>
 
-        {/* DIREITA: Ícone de busca mobile + botão cadastrar */}
+        {/* DIREITA: Atalho Sheets + Ícone de busca mobile + botão cadastrar */}
         <div className="flex items-center gap-2 flex-shrink-0">
+          {/* Botão de Atalho Google Sheets */}
+          <a
+            href={GOOGLE_SHEETS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="h-9 px-2.5 sm:px-3 bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#184E77] font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors shadow-xs"
+            title="Abrir Banco de Dados Oficial no Google Sheets"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-[#107C41] flex-shrink-0" />
+            <span className="hidden sm:inline whitespace-nowrap">Google Sheets</span>
+            <ExternalLink className="w-3 h-3 text-[#94A3B8] hidden sm:inline" />
+          </a>
+
           {/* Busca mobile — toggle */}
           <button
             type="button"

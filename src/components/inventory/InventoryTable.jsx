@@ -124,12 +124,12 @@ export default function InventoryTable({
 
           <button
             type="button"
-            onClick={onRunAiSimulation}
+            onClick={() => onRunAiSimulation(selectedProductIds.length > 0 ? selectedProductIds : [])}
             disabled={aiSimulationLoading}
             className="px-4 py-2 bg-[#34A0A4] hover:bg-[#2e8f93] text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
           >
             <Sparkles className={`w-3.5 h-3.5 text-[#D9ED92] ${aiSimulationLoading ? 'animate-spin' : ''}`} />
-            {aiSimulationLoading ? 'Analisando...' : 'Analisar com IA'}
+            {aiSimulationLoading ? 'Analisando estoque...' : selectedProductIds.length > 0 ? `Analisar (${selectedProductIds.length}) com IA` : 'Analisar com IA'}
           </button>
         </div>
       </div>
@@ -210,6 +210,17 @@ export default function InventoryTable({
             <button
               type="button"
               onClick={() => {
+                onRunAiSimulation(selectedProductIds);
+                setSelectedProductIds([]);
+              }}
+              className="px-3 py-1 bg-[#34A0A4] text-white text-xs font-bold rounded-lg hover:bg-[#2e8f93] transition-colors flex items-center gap-1 shadow-xs"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#D9ED92]" />
+              Analisar com IA
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 selectedProductIds.forEach((id) => onAcceptAi(id));
                 setSelectedProductIds([]);
               }}
@@ -235,6 +246,15 @@ export default function InventoryTable({
             {/* Cabeçalho Sticky */}
             <thead className="bg-[#F1F5F9] sticky top-0 z-10 border-b border-[#E2E8F0] text-[#475569] select-none font-semibold uppercase tracking-wider text-[11px]">
               <tr>
+                <th className="py-3 px-3 w-9 text-center">
+                  <input
+                    type="checkbox"
+                    checked={displayItems.length > 0 && selectedProductIds.length === displayItems.length}
+                    onChange={toggleSelectAll}
+                    className="rounded text-[#168AAD] focus:ring-[#168AAD] cursor-pointer"
+                    aria-label="Selecionar todos os lotes"
+                  />
+                </th>
                 <th className="py-3 px-3 min-w-[130px]">Status / Urgência</th>
                 <th className="py-3 px-3 min-w-[200px]">Produto & Setor</th>
                 <th className="py-3 px-3 min-w-[110px]">Lote</th>
@@ -250,7 +270,7 @@ export default function InventoryTable({
             <tbody className="divide-y divide-[#F1F5F9]">
               {displayItems.length === 0 ? (
                 <tr>
-                  <td colSpan="9" className="py-12 text-center text-[#94A3B8]">
+                  <td colSpan="10" className="py-12 text-center text-[#94A3B8]">
                     Nenhum lote encontrado com os filtros aplicados.
                   </td>
                 </tr>
@@ -275,6 +295,16 @@ export default function InventoryTable({
                           : 'hover:bg-[#F8FAFC]'
                       }`}
                     >
+                      {/* Checkbox de seleção */}
+                      <td className="py-3.5 px-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectRow(p.id)}
+                          className="rounded text-[#168AAD] focus:ring-[#168AAD] cursor-pointer"
+                          aria-label={`Selecionar ${p.nome}`}
+                        />
+                      </td>
 
                       {/* Status / Urgência */}
                       <td className="py-3.5 px-3">
