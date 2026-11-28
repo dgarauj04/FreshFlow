@@ -79,20 +79,6 @@ export default function InventoryTable({
     );
   });
 
-  const toggleSelectAll = () => {
-    if (selectedProductIds.length === displayItems.length) {
-      setSelectedProductIds([]);
-    } else {
-      setSelectedProductIds(displayItems.map((p) => p.id));
-    }
-  };
-
-  const toggleSelectRow = (id) => {
-    setSelectedProductIds((prev) =>
-      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
-    );
-  };
-
   // Sugestões pendentes
   const pendingAiCount = products.filter(
     (p) => p.sugestaoIA && p.sugestaoIA.status === 'PENDING'
@@ -246,15 +232,6 @@ export default function InventoryTable({
             {/* Cabeçalho Sticky */}
             <thead className="bg-[#F1F5F9] sticky top-0 z-10 border-b border-[#E2E8F0] text-[#475569] select-none font-semibold uppercase tracking-wider text-[11px]">
               <tr>
-                <th className="py-3 px-3 w-9 text-center">
-                  <input
-                    type="checkbox"
-                    checked={displayItems.length > 0 && selectedProductIds.length === displayItems.length}
-                    onChange={toggleSelectAll}
-                    className="rounded text-[#168AAD] focus:ring-[#168AAD] cursor-pointer"
-                    aria-label="Selecionar todos os lotes"
-                  />
-                </th>
                 <th className="py-3 px-3 min-w-[130px]">Status / Urgência</th>
                 <th className="py-3 px-3 min-w-[200px]">Produto & Setor</th>
                 <th className="py-3 px-3 min-w-[110px]">Lote</th>
@@ -295,17 +272,6 @@ export default function InventoryTable({
                           : 'hover:bg-[#F8FAFC]'
                       }`}
                     >
-                      {/* Checkbox de seleção */}
-                      <td className="py-3.5 px-3 text-center">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => toggleSelectRow(p.id)}
-                          className="rounded text-[#168AAD] focus:ring-[#168AAD] cursor-pointer"
-                          aria-label={`Selecionar ${p.nome}`}
-                        />
-                      </td>
-
                       {/* Status / Urgência */}
                       <td className="py-3.5 px-3">
                         <UrgencyBadge daysRemaining={days} />
