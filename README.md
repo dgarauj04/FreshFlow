@@ -1,6 +1,6 @@
 <div align="center">
 
-![logo-freshflow](/public/freshflow-favicon.png)
+<img src="public/freshflow-favicon.png" alt="FreshFlow Logo" width="330">
 
 ### _Inteligência que movimenta, tecnologia que evita desperdícios._
 
@@ -257,6 +257,9 @@ Google Sheets      Gemini / OpenAI
    (Dados)          (Sugestões IA)
 ```
 
+### 🤖 Make.com
+![Arquitetura Make](docs/design/make-arquitetura.png)
+
 ---
 
 ## 📁 Estrutura do Projeto
@@ -329,8 +332,8 @@ npm run dev
 
 ```env
 # Make.com Webhooks — URLs serão fornecidas pela equipe
-VITE_MAKE_WEBHOOK_URL=http://[SUA_URL_AQUI]
-VITE_GOOGLE_SHEETS_URL=http://[SUA_URL_AQUI]
+VITE_MAKE_WEBHOOK_URL=[SUA_URL_AQUI]
+VITE_GOOGLE_SHEETS_URL=[SUA_URL_AQUI]
 ```
 
 > ⚠️ Nunca exponha chaves de API no front-end. As credenciais de IA são gerenciadas pelo Make.com.
@@ -363,11 +366,11 @@ VITE_GOOGLE_SHEETS_URL=http://[SUA_URL_AQUI]
       <br />
       <sub>🎨 UI/UX Designer & Tech Lead</sub>
       <br /><br />
-      <a href="https://github.com/[GITHUB_DOUGLAS]">
+      <a href="https://github.com/dgarauj04">
         <img src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub" />
       </a>
       &nbsp;
-      <a href="https://linkedin.com/in/[LINKEDIN_DOUGLAS]">
+      <a href="http://linkedin.com/in/douglasaraujo-daraujodb-dev">
         <img src="https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn" />
       </a>
       <br /><br />
@@ -383,7 +386,7 @@ VITE_GOOGLE_SHEETS_URL=http://[SUA_URL_AQUI]
         <img src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub" />
       </a>
       &nbsp;
-      <a href="https://linkedin.com/in/[LINKEDIN_ISABELLA]">
+      <a href="https://www.linkedin.com/in/isa-rodrigues-12270a422?utm_source=share_via&utm_content=profile&utm_medium=member_android">
         <img src="https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn" />
       </a>
       <br /><br />
@@ -399,7 +402,7 @@ VITE_GOOGLE_SHEETS_URL=http://[SUA_URL_AQUI]
         <img src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub" />
       </a>
       &nbsp;
-      <a href="https://linkedin.com/in/[LINKEDIN_VITORIA]">
+      <a href="https://www.linkedin.com/in/maria-vitoria-benaglia/">
         <img src="https://img.shields.io/badge/LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn" />
       </a>
       <br /><br />
@@ -408,6 +411,15 @@ VITE_GOOGLE_SHEETS_URL=http://[SUA_URL_AQUI]
   </tr>
 </table>
 
+---
+
+## 🌐 Links Complementares
+
+- **Aplicação (deploy):** https://freshflow-pi.vercel.app/
+- **Repositório:** https://github.com/dgarauj04/FreshFlow
+- **Slides de apresentação:** https://canva.link/yioce4k66fmalut
+- **Estrutura Make:** https://us2.make.com/public/shared-scenario/NcWKrQvZwZG/fresh-flow-automation
+- **Planilha de dados demonstrativos:** https://docs.google.com/spreadsheets/d/1Y1YD8qLEm9_xMtFf_iYCSeBo4_cC9xIFrarDoBM9ZCg/edit?usp=sharing
 ---
 
 ## 📌 Escopo do MVP
@@ -434,21 +446,21 @@ VITE_GOOGLE_SHEETS_URL=http://[SUA_URL_AQUI]
 
 ## ✅ Critérios de Aceitação do MVP
 
-- [ ] 51 produtos cadastrados (17 por categoria)
-- [ ] Cálculo correto de validade
-- [ ] Ordenação FEFO funcionando
-- [ ] Filtros operacionais funcionando
-- [ ] Produtos vencidos bloqueados para operações
-- [ ] Cadastro e edição de lotes
-- [ ] Movimentações atualizando o estoque
-- [ ] Vitrine interna com apenas ofertas válidas
-- [ ] IA gerando sugestões via Make
-- [ ] Gerente pode aceitar, rejeitar e personalizar preços
-- [ ] Google Sheets recebendo atualizações
-- [ ] Histórico registrando todas as operações
-- [ ] Indicadores calculados a partir das movimentações
-- [ ] Erros de integração tratados com feedback visual
-- [ ] Responsivo para desktop, notebook, tablet e celular
+- [ X ] 51 produtos cadastrados (17 por categoria)
+- [ X ] Cálculo correto de validade
+- [ X ] Ordenação FEFO funcionando
+- [ X ] Filtros operacionais funcionando
+- [ X ] Produtos vencidos bloqueados para operações
+- [ X ] Cadastro e edição de lotes
+- [ X ] Movimentações atualizando o estoque
+- [ X ] Vitrine interna com apenas ofertas válidas
+- [ X ] IA gerando sugestões via Make
+- [ X ] Gerente pode aceitar, rejeitar e personalizar preços
+- [ X ] Google Sheets recebendo atualizações
+- [ X ] Histórico registrando todas as operações
+- [ X ] Indicadores calculados a partir das movimentações
+- [ X ] Erros de integração tratados com feedback visual
+- [ X ] Responsivo para desktop, notebook, tablet e celular
 
 ---
 

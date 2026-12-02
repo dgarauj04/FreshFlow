@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Sparkles, AlertCircle, ArrowRight } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 import { MAX_DISCOUNT_PERCENT } from '../../utils/rules';
+import { getProductKey } from '../../utils/sheetsMapper';
 
 export default function CustomPriceModal({
   product,
@@ -72,7 +73,7 @@ export default function CustomPriceModal({
     e.preventDefault();
     const finalPrice = parseFloat(priceInput.replace(',', '.'));
     if (validate(finalPrice, discountInput)) {
-      onConfirm(product.id, finalPrice);
+      onConfirm(getProductKey(product), finalPrice);
       onClose();
     }
   };

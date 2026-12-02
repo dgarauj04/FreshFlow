@@ -12,7 +12,7 @@ import {
   Milk,
   Apple,
 } from 'lucide-react';
-import { REFERENCE_DATE, calculateDaysRemaining, getUrgencyMetadata } from '../../utils/rules';
+import { calculateDaysRemaining, getUrgencyMetadata, getTodaySaoPaulo, addDaysToISODate } from '../../utils/rules';
 import { formatCurrency } from '../../utils/formatters';
 
 export default function LotModal({
@@ -31,8 +31,8 @@ export default function LotModal({
   const [categoria, setCategoria] = useState(initialCategory);
   const [lote, setLote] = useState('LOTE-PAD-031');
   const [quantidadeInicial, setQuantidadeInicial] = useState(40);
-  const [dataExposicao, setDataExposicao] = useState(REFERENCE_DATE);
-  const [dataValidade, setDataValidade] = useState('2026-11-19'); // Padrão +2 dias
+  const [dataExposicao, setDataExposicao] = useState(getTodaySaoPaulo());
+  const [dataValidade, setDataValidade] = useState(addDaysToISODate(getTodaySaoPaulo(), 2));
   const [precoOriginal, setPrecoOriginal] = useState('9.50');
   const [descontoInicial, setDescontoInicial] = useState(0);
 
@@ -59,8 +59,8 @@ export default function LotModal({
     setLote(generateLotCode(cat));
   };
 
-  // Cálculo de dias restantes e status dinâmico para a prévia
-  const daysRemaining = calculateDaysRemaining(dataValidade, dataExposicao);
+  // Cálculo de dias restantes e status dinâmico para a prévia (vs. hoje)
+  const daysRemaining = calculateDaysRemaining(dataValidade);
   const statusMeta = getUrgencyMetadata(daysRemaining);
 
   // Atalhos de datas
@@ -105,7 +105,7 @@ export default function LotModal({
     if (!validateForm()) return;
 
     setIsSubmitting(true);
-    await onSubmit({
+    const result = await onSubmit({
       nome,
       categoria,
       lote,
@@ -116,6 +116,10 @@ export default function LotModal({
       descontoInicial: numDesconto,
     });
     setIsSubmitting(false);
+
+    // Se a persistência falhou (retorno false), mantém o modal aberto
+    // para que o usuário corrija ou tente novamente.
+    if (result === false) return;
 
     if (keepOpen) {
       setShowSuccessBanner(true);

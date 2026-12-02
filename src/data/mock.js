@@ -1,14 +1,17 @@
-/**
- * FreshFlow — Dados Demonstrativos Fictícios (51 Produtos Alimentícios)
- * Distribuição obrigatória:
- * - 17 produtos de Padaria
- * - 17 produtos de Frios e Laticínios
- * - 17 produtos de Hortifrúti
- *
- * Data de referência do sistema: 17/11/2026 (Terça-feira, Loja Piloto 01)
- */
+import { getTodaySaoPaulo, addDaysToISODate } from '../utils/rules';
 
-export const INITIAL_PRODUCTS = [
+const SCENARIO_REFERENCE = '2026-11-27';
+const MOCK_DAY_SHIFT = Math.round(
+  (new Date(getTodaySaoPaulo() + 'T00:00:00Z') - new Date(SCENARIO_REFERENCE + 'T00:00:00Z')) /
+    86400000
+);
+
+function shiftMockDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return value;
+  return addDaysToISODate(value, MOCK_DAY_SHIFT) + value.slice(10);
+}
+
+const MOCK_PRODUCTS_BASE = [
   // ==========================================
   // PADARIA (17 produtos: PAD-001 até PAD-017)
   // ==========================================
@@ -1313,7 +1316,13 @@ export const INITIAL_PRODUCTS = [
   },
 ];
 
-export const INITIAL_MOVEMENTS = [
+export const INITIAL_PRODUCTS = MOCK_PRODUCTS_BASE.map((p) => ({
+  ...p,
+  dataExposicao: shiftMockDate(p.dataExposicao),
+  dataValidade: shiftMockDate(p.dataValidade),
+}));
+
+const MOCK_MOVEMENTS_BASE = [
   {
     id: 'MOV-001',
     produtoId: 'HOR-002',
@@ -1405,3 +1414,8 @@ export const INITIAL_MOVEMENTS = [
     observacoes: 'Saída regular de salão de vendas.',
   },
 ];
+
+export const INITIAL_MOVEMENTS = MOCK_MOVEMENTS_BASE.map((m) => ({
+  ...m,
+  dataHora: shiftMockDate(m.dataHora),
+}));
