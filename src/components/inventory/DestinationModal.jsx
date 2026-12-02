@@ -76,7 +76,7 @@ export default function DestinationModal({
     >
       <div className="bg-white rounded-2xl shadow-popover max-w-lg w-full overflow-hidden border border-[#E2E8F0] animate-in zoom-in-95 duration-200">
         {/* Cabeçalho */}
-        <div className="p-5 border-b border-[#E2E8F0] flex items-center justify-between bg-[#F8FAFC]">
+        <div className="p-3 border-b border-[#E2E8F0] flex items-center justify-between bg-[#F8FAFC]">
           <div>
             <h3 className="text-base font-bold text-[#184E77]">Registrar Destino Operacional</h3>
             <p className="text-xs text-[#94A3B8]">
@@ -92,7 +92,7 @@ export default function DestinationModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="p-3 space-y-4">
           {/* Alerta de Produto Vencido */}
           {isExpired && (
             <div className="p-3 bg-[#FEE2E2] border border-[#FCA5A5] rounded-xl flex items-start gap-3 text-xs text-[#B91C1C]">
@@ -229,7 +229,7 @@ export default function DestinationModal({
           </div>
 
           {/* Botões do Rodapé */}
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#E2E8F0]">
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#E2E8F0]">
             <button
               type="button"
               onClick={onClose}
