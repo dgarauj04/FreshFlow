@@ -5,10 +5,18 @@ import WasteBarChart from './WasteBarChart';
 import UrgencyDonutChart from './UrgencyDonutChart';
 import FefoPreview from './FefoPreview';
 import RecoverySummary from './RecoverySummary';
+import { getTodaySaoPaulo, addDaysToISODate } from '../../utils/rules';
+
+function formatPtBrDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(y, m - 1, d, 12)));
+}
 
 export default function DashboardView({
   kpis,
   products,
+  dailyWaste = [],
   onNavigateToTab,
   onApplyUrgencyFilter,
   activeUrgencyFilter,
@@ -19,6 +27,18 @@ export default function DashboardView({
     alert('Relatório gerencial consolidado da semana baixado com sucesso (Loja Piloto 01).');
   };
 
+  // Data civil atual (America/Sao_Paulo) e semana corrente (seg–dom)
+  const todayIso = getTodaySaoPaulo();
+  const todayLabel = new Intl.DateTimeFormat('pt-BR', {
+    weekday: 'long',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(todayIso + 'T12:00:00Z'));
+  const weekStart = addDaysToISODate(todayIso, -((new Date(todayIso + 'T12:00:00Z').getUTCDay() + 6) % 7));
+  const weekEnd = addDaysToISODate(weekStart, 6);
+
   return (
     <div className="space-y-6" aria-label="Painel Gerencial">
       {/* 1. Header do Dashboard */}
@@ -27,8 +47,8 @@ export default function DashboardView({
           <h1 className="text-2xl font-bold tracking-tight text-[#184E77]">
             Bom dia, Célia
           </h1>
-          <p className="text-xs text-[#64748B] mt-0.5">
-            Loja Piloto 01 — terça-feira, 17/11/2026 — Semana de 11/11/2026 a 17/11/2026
+          <p className="text-xs text-[#64748B] mt-0.5 capitalize">
+            Loja Piloto 01 — {todayLabel} — Semana de {formatPtBrDate(weekStart)} a {formatPtBrDate(weekEnd)}
           </p>
         </div>
 
@@ -71,7 +91,7 @@ export default function DashboardView({
       {/* 3. Linha de Gráficos (2/3 Barras e 1/3 Rosca) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2">
-          <WasteBarChart />
+          <WasteBarChart data={dailyWaste} />
         </div>
         <div className="lg:col-span-1">
           <UrgencyDonutChart distribuicao={kpis.distribuicaoUrgencia} />

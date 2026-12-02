@@ -1,10 +1,18 @@
 import React from 'react';
-import { DAILY_WASTE_DATA } from '../../utils/calculations';
 import { formatCurrency } from '../../utils/formatters';
 
-export default function WasteBarChart() {
-  const maxVal = 600;
-  const gridTicks = [500, 400, 300, 200, 100, 0];
+function formatDayMonth(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
+}
+
+export default function WasteBarChart({ data = [] }) {
+  const totalRecuperado = data.reduce((acc, item) => acc + (item.recuperado || 0), 0);
+  const maxVal = Math.max(100, ...data.map((item) => Math.max(item.recuperado || 0, item.descartado || 0)));
+  const gridTicks = [0.8, 0.6, 0.4, 0.2, 0].map((f) => Math.round(maxVal * f));
+  const rangeLabel = data.length
+    ? `Últimos 7 dias · ${formatDayMonth(data[0].iso)} a ${formatDayMonth(data[data.length - 1].iso)}`
+    : 'Últimos 7 dias';
 
   return (
     <div className="bg-white p-5 rounded-xl border border-[#E2E8F0] shadow-card flex flex-col justify-between">
@@ -12,11 +20,11 @@ export default function WasteBarChart() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#F1F5F9]">
         <div>
           <h3 className="text-base font-semibold text-[#184E77]">Desperdício evitado por dia</h3>
-          <p className="text-xs text-[#94A3B8]">Últimos 7 dias · 11/11 a 17/11/2026</p>
+          <p className="text-xs text-[#94A3B8]">{rangeLabel}</p>
         </div>
         <div className="text-right">
           <span className="text-[11px] text-[#94A3B8] uppercase tracking-wider block">Total semanal</span>
-          <span className="text-lg font-bold text-[#184E77] tabular-nums">R$ 2.847,60</span>
+          <span className="text-lg font-bold text-[#184E77] tabular-nums">{formatCurrency(totalRecuperado)}</span>
         </div>
       </div>
 
@@ -52,7 +60,7 @@ export default function WasteBarChart() {
 
         {/* Colunas de barras */}
         <div className="relative z-10 flex items-end justify-between pl-9 pr-2 h-48 gap-2 pt-2 overflow-x-auto md:overflow-visible">
-          {DAILY_WASTE_DATA.map((item, idx) => {
+          {data.map((item, idx) => {
             const recHeightPercent = Math.min(100, (item.recuperado / maxVal) * 100);
             const descHeightPercent = Math.min(100, (item.descartado / maxVal) * 100);
 

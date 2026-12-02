@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import UrgencyBadge from './UrgencyBadge';
 import StockBar from './StockBar';
-import { calculateDaysRemaining, getUrgencyMetadata } from '../../utils/rules';
+import { calculateDaysRemaining, getUrgencyMetadata, getTodaySaoPaulo } from '../../utils/rules';
+import { getProductKey } from '../../utils/sheetsMapper';
 import { formatCurrency, formatDate, formatRelativeDays } from '../../utils/formatters';
 
 export default function InventoryTable({
@@ -30,6 +31,8 @@ export default function InventoryTable({
   onOpenDestination,
   onRunAiSimulation,
   onRestoreFefo,
+  onRefreshData,
+  refreshing,
   aiSimulationLoading,
 }) {
   const [localSearch, setLocalSearch] = useState('');
@@ -48,35 +51,48 @@ export default function InventoryTable({
       const d = calculateDaysRemaining(p.dataValidade);
       return d === 0 || d === 1;
     }).length,
+    'Vence Hoje': countSource.filter((p) => calculateDaysRemaining(p.dataValidade) === 0).length,
     Próximo: countSource.filter((p) => {
       const d = calculateDaysRemaining(p.dataValidade);
-      return d > 1 && d <= 2;
+      return d >= 1 && d <= 7;
     }).length,
-    Monitoramento: countSource.filter((p) => {
+    Atenção: countSource.filter((p) => {
       const d = calculateDaysRemaining(p.dataValidade);
-      return d > 2 && d <= 5;
+      return d >= 8 && d <= 15;
     }).length,
-    'No Prazo': countSource.filter((p) => calculateDaysRemaining(p.dataValidade) > 5).length,
+    Normal: countSource.filter((p) => calculateDaysRemaining(p.dataValidade) > 15).length,
   };
 
   const urgencyChips = [
     { id: 'Todos', label: 'Todos', count: urgencyCounts.Todos },
     { id: 'Vencido', label: 'Vencido', count: urgencyCounts.Vencido },
-    { id: 'Vence Hoje/Amanhã', label: 'Vence Hoje/Amanhã', count: urgencyCounts['Vence Hoje/Amanhã'] },
-    { id: 'Próximo', label: 'Próximo', count: urgencyCounts.Próximo },
-    { id: 'Monitoramento', label: 'Monitoramento', count: urgencyCounts.Monitoramento },
-    { id: 'No Prazo', label: 'No Prazo', count: urgencyCounts['No Prazo'] },
+    { id: 'Vence Hoje', label: 'Vence Hoje', count: urgencyCounts['Vence Hoje'] },
+    { id: 'Próximo', label: 'Próximo (1–7)', count: urgencyCounts.Próximo },
+    { id: 'Atenção', label: 'Atenção (8–15)', count: urgencyCounts.Atenção },
+    { id: 'Normal', label: 'Normal', count: urgencyCounts.Normal },
   ];
 
-  // Filtro local adicional de tabela
+  // Filtro local adicional de tabela: nome, marca, categoria, ID,
+  // código de lote e status de urgência (case-insensitive, espaços normalizados)
   const displayItems = products.filter((p) => {
     if (!localSearch.trim()) return true;
-    const q = localSearch.toLowerCase();
-    return (
-      p.nome.toLowerCase().includes(q) ||
-      p.marca.toLowerCase().includes(q) ||
-      p.lote.toLowerCase().includes(q)
-    );
+    const q = localSearch.toLowerCase().trim().replace(/\s+/g, ' ');
+    const meta = getUrgencyMetadata(calculateDaysRemaining(p.dataValidade));
+    const haystack = [
+      p.nome,
+      p.marca,
+      p.categoria,
+      p.lote,
+      p.id,
+      p.productId,
+      meta.label,
+      meta.key,
+      p.sugestaoIA?.justificativa,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
   });
 
   // Sugestões pendentes
@@ -93,7 +109,7 @@ export default function InventoryTable({
             Gestão de Validades & Lotes
           </h1>
           <p className="text-xs text-[#64748B] mt-0.5">
-            Ordenado por FEFO — hoje, 17/11/2026 · <strong className="text-[#34A0A4]">{pendingAiCount} sugestões da IA</strong> aguardando decisão
+            Ordenado por FEFO — hoje, {formatDate(getTodaySaoPaulo())} · <strong className="text-[#34A0A4]">{pendingAiCount} sugestões da IA</strong> aguardando decisão
           </p>
         </div>
 
@@ -177,11 +193,12 @@ export default function InventoryTable({
           </button>
           <button
             type="button"
-            onClick={onRestoreFefo}
-            className="px-2.5 py-1.5 text-xs text-[#64748B] hover:text-[#184E77] bg-[#F8FAFC] hover:bg-[#F1F5F9] rounded-lg border border-[#E2E8F0] flex items-center gap-1.5"
+            onClick={() => (onRefreshData ? onRefreshData() : onRestoreFefo())}
+            disabled={refreshing}
+            className="px-2.5 py-1.5 text-xs text-[#64748B] hover:text-[#184E77] bg-[#F8FAFC] hover:bg-[#F1F5F9] rounded-lg border border-[#E2E8F0] flex items-center gap-1.5 disabled:opacity-50"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Atualizar
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Atualizando...' : 'Atualizar'}
           </button>
         </div>
       </div>
@@ -261,7 +278,7 @@ export default function InventoryTable({
 
                   return (
                     <tr
-                      key={p.id}
+                      key={getProductKey(p)}
                       className={`relative transition-colors group ${
                         meta.isBlocked
                           ? 'bg-[#FEF2F2]/60 hover:bg-[#FEE2E2]'
@@ -405,7 +422,7 @@ export default function InventoryTable({
                               {p.sugestaoIA && p.sugestaoIA.status === 'PENDING' && (
                                 <button
                                   type="button"
-                                  onClick={() => onAcceptAi(p.id)}
+                                  onClick={() => onAcceptAi(getProductKey(p))}
                                   className="h-8 px-2.5 bg-[#76C893] hover:bg-[#68b884] text-[#184E77] text-xs font-bold rounded-lg shadow-xs flex items-center gap-1 transition-all active:scale-95"
                                   title="Aceitar preço sugerido pela IA com 1 clique"
                                 >
@@ -429,7 +446,7 @@ export default function InventoryTable({
                               {p.sugestaoIA && p.sugestaoIA.status === 'PENDING' && (
                                 <button
                                   type="button"
-                                  onClick={() => onRejectAi(p.id)}
+                                  onClick={() => onRejectAi(getProductKey(p))}
                                   className="h-8 w-8 flex items-center justify-center text-[#B91C1C] hover:bg-[#FEE2E2] rounded-lg transition-colors"
                                   title="Rejeitar sugestão da IA"
                                 >

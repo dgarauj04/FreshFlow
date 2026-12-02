@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Eye, Clock, Sparkles, Tag, ShieldAlert } from 'lucide-react';
-import { calculateDaysRemaining } from '../../utils/rules';
+import { calculateDaysRemaining, getTodaySaoPaulo } from '../../utils/rules';
+import { getProductKey } from '../../utils/sheetsMapper';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 
 export default function VitrineGrid({ products }) {
@@ -87,7 +88,7 @@ export default function VitrineGrid({ products }) {
 
         <span className="text-[11px] text-[#94A3B8] font-medium flex items-center gap-1">
           <Clock className="w-3.5 h-3.5" />
-          Preços válidos somente na Loja Piloto 01 · 17/11/2026
+          Preços válidos somente na Loja Piloto 01 · {formatDate(getTodaySaoPaulo())}
         </span>
       </div>
 
@@ -107,7 +108,7 @@ export default function VitrineGrid({ products }) {
 
             return (
               <div
-                key={p.id}
+                key={getProductKey(p)}
                 className="bg-white rounded-2xl border border-[#E2E8F0] shadow-card hover:shadow-md transition-all overflow-hidden flex flex-col justify-between group"
               >
                 {/* Imagem do Produto com Selo de Desconto */}

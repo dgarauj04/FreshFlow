@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, Trash2, ArrowRight } from 'lucide-react';
 import { getUrgencyMetadata, calculateDaysRemaining } from '../../utils/rules';
+import { getProductKey } from '../../utils/sheetsMapper';
 import { formatCurrency, formatRelativeDays } from '../../utils/formatters';
 
 export default function FefoPreview({
@@ -43,7 +44,7 @@ export default function FefoPreview({
 
           return (
             <div
-              key={p.id}
+              key={getProductKey(p)}
               className={`p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors ${
                 meta.isBlocked ? 'bg-[#FEF2F2]/60' : 'hover:bg-[#F8FAFC]'
               }`}
@@ -103,7 +104,7 @@ export default function FefoPreview({
                 ) : p.sugestaoIA && p.sugestaoIA.status === 'PENDING' ? (
                   <button
                     type="button"
-                    onClick={() => onAcceptAi(p.id)}
+                    onClick={() => onAcceptAi(getProductKey(p))}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#76C893] hover:bg-[#68b884] text-[#184E77] transition-all shadow-xs active:scale-[0.98]"
                   >
                     <Check className="w-3.5 h-3.5 stroke-[2.5]" />

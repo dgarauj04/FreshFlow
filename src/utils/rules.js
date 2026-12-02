@@ -6,13 +6,43 @@
  * - Cálculo e limites de Preços Promocionais
  */
 
-export const REFERENCE_DATE = '2026-11-17'; // Terça-feira, 17/11/2026 - Loja Piloto 01
 export const MAX_DISCOUNT_PERCENT = 70; // Teto de desconto comercial permitido no MVP
+export const BUSINESS_TIMEZONE = 'America/Sao_Paulo';
+
+/**
+ * Data civil atual no fuso horário da loja (America/Sao_Paulo),
+ * retornada como string ISO YYYY-MM-DD. Evita deslocamento de dia
+ * causado pela conversão UTC.
+ */
+export function getTodaySaoPaulo() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BUSINESS_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const get = (type) => parts.find((p) => p.type === type)?.value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+/**
+ * Soma `days` (positivo ou negativo) a uma data ISO YYYY-MM-DD,
+ * retornando nova string ISO. Opera em UTC para não sofrer DST.
+ */
+export function addDaysToISODate(isoDate, days) {
+  if (!isoDate) return isoDate;
+  const [y, m, d] = String(isoDate).slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  const date = new Date(Date.UTC(y, m - 1, d));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 /**
  * Calcula a diferença em dias entre a data de validade e a data de referência
+ * (por padrão, a data atual em America/Sao_Paulo)
  */
-export function calculateDaysRemaining(validityDateStr, referenceDateStr = REFERENCE_DATE) {
+export function calculateDaysRemaining(validityDateStr, referenceDateStr = getTodaySaoPaulo()) {
   if (!validityDateStr) return 0;
 
   const [vYear, vMonth, vDay] = validityDateStr.split('-').map(Number);
@@ -59,25 +89,10 @@ export function getUrgencyMetadata(daysRemaining) {
     };
   }
 
-  if (daysRemaining === 1) {
-    return {
-      key: 'amanha',
-      label: 'Vence Amanhã',
-      badgeBg: 'bg-[#FFEDD5]',
-      badgeText: 'text-[#C2410C]',
-      badgeBorder: 'border-[#FDBA74]',
-      borderBar: 'bg-[#C2410C]',
-      rowBg: 'hover:bg-[#FFF7ED]',
-      icon: 'clock',
-      filterGroup: 'hoje_amanha',
-      isBlocked: false,
-    };
-  }
-
-  if (daysRemaining <= 2) {
+  if (daysRemaining <= 7) {
     return {
       key: 'proximo',
-      label: 'Próximo (2 dias)',
+      label: daysRemaining === 1 ? 'Vence Amanhã' : 'Próximo do vencimento',
       badgeBg: 'bg-[#FEF3C7]',
       badgeText: 'text-[#B45309]',
       badgeBorder: 'border-[#FCD34D]',
@@ -89,31 +104,31 @@ export function getUrgencyMetadata(daysRemaining) {
     };
   }
 
-  if (daysRemaining <= 5) {
+  if (daysRemaining <= 15) {
     return {
-      key: 'monitoramento',
-      label: 'Monitoramento',
+      key: 'atencao',
+      label: 'Atenção',
       badgeBg: 'bg-[#E0F2FE]',
       badgeText: 'text-[#168AAD]',
       badgeBorder: 'border-[#BAE6FD]',
       borderBar: 'bg-[#168AAD]',
       rowBg: 'hover:bg-[#F0F9FF]',
       icon: 'eye',
-      filterGroup: 'monitoramento',
+      filterGroup: 'atencao',
       isBlocked: false,
     };
   }
 
   return {
-    key: 'noprazo',
-    label: 'No Prazo',
+    key: 'normal',
+    label: 'Normal',
     badgeBg: 'bg-[#DCFCE7]',
     badgeText: 'text-[#166534]',
     badgeBorder: 'border-[#86EFAC]',
     borderBar: 'bg-[#76C893]',
     rowBg: 'hover:bg-[#F0FDF4]',
     icon: 'check',
-    filterGroup: 'noprazo',
+    filterGroup: 'normal',
     isBlocked: false,
   };
 }
