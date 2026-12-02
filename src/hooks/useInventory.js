@@ -1,32 +1,43 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   apiService,
-  callMakeWebhook,
   cadastrarLoteMake,
   analisarEstoqueMake,
   enviarDecisaoPrecoMake,
+  descartarLoteMake,
   registrarMovimentacaoMake,
+  VITE_MAKE_WEBHOOK_URL,
 } from '../services/api';
 import {
   calculateDaysRemaining,
+  getUrgencyMetadata,
+  getTodaySaoPaulo,
   sortFefo,
   validatePromoPrice,
   isActionAllowed,
-  REFERENCE_DATE,
   MAX_DISCOUNT_PERCENT,
 } from '../utils/rules';
-import { calculateDashboardKpis } from '../utils/calculations';
+import { calculateDashboardKpis, buildDailyWasteSeries } from '../utils/calculations';
+import { getProductKey, isEligibleForAi, withGroupKey } from '../utils/sheetsMapper';
+
+// Escritas remotas só são exigidas quando o webhook do Make está configurado.
+// Sem VITE_MAKE_WEBHOOK_URL o app opera em modo demonstração (dados e
+// alterações apenas em memória), claramente sinalizado na interface.
+const REMOTE_WRITES_ENABLED = Boolean(VITE_MAKE_WEBHOOK_URL);
 
 export function useInventory() {
   const [products, setProducts] = useState([]);
   const [movements, setMovements] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [dataSource, setDataSource] = useState('loading'); // 'sheets' | 'mock'
+  const [dataError, setDataError] = useState(null);
   const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'inventory' | 'movements' | 'offers'
 
   // Filtros Globais
   const [categoryFilter, setCategoryFilter] = useState('Todas'); // 'Todas' | 'Padaria' | 'Frios e Laticínios' | 'Hortifrúti'
   const [searchQuery, setSearchQuery] = useState('');
-  const [urgencyFilter, setUrgencyFilter] = useState('Todos'); // 'Todos' | 'Vencido' | 'Vence Hoje/Amanhã' | 'Próximo' | 'Monitoramento' | 'No Prazo'
+  const [urgencyFilter, setUrgencyFilter] = useState('Todos');
 
   // Modais e Feedback
   const [isLotModalOpen, setIsLotModalOpen] = useState(false);
@@ -38,20 +49,6 @@ export function useInventory() {
   // Histórico de snapshot para "Desfazer"
   const [historySnapshots, setHistorySnapshots] = useState([]);
 
-  // Inicialização de dados
-  useEffect(() => {
-    async function loadData() {
-      setLoading(true);
-      const prods = await apiService.getProducts();
-      const movs = await apiService.getMovements();
-      setProducts(prods);
-      setMovements(movs);
-      setLoading(false);
-    }
-    loadData();
-  }, []);
-
-  // Sistema de Toasts
   const addToast = useCallback((message, type = 'info', undoAction = null) => {
     const id = Date.now().toString() + Math.random().toString(36).substring(2, 6);
     const newToast = { id, message, type, undoAction };
@@ -61,6 +58,43 @@ export function useInventory() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 5500);
   }, []);
+
+  const applyOperationalData = useCallback((data) => {
+    setProducts(data.products || []);
+    setMovements(data.movements || []);
+    setDataSource(data.source || 'mock');
+    setDataError(data.error || null);
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const data = await apiService.getOperationalData();
+      applyOperationalData(data);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [applyOperationalData]);
+
+  useEffect(() => {
+    async function loadData() {
+      setLoading(true);
+      const data = await apiService.getOperationalData();
+      applyOperationalData(data);
+      setLoading(false);
+      if (data.source === 'sheets') {
+        addToast('Dados carregados diretamente do Google Sheets.', 'success');
+      } else {
+        addToast(
+          data.error
+            ? `Falha ao carregar dados reais: ${data.error} Exibindo demonstração.`
+            : 'Google Sheets indisponível. Exibindo dados demonstrativos locais.',
+          'info'
+        );
+      }
+    }
+    loadData();
+  }, [addToast, applyOperationalData]);
 
   const removeToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -89,31 +123,77 @@ export function useInventory() {
     });
   }, [addToast]);
 
+  // Confirma uma escrita remota antes de aplicar mudanças locais.
+  // - Sem webhook configurado: modo demonstração, alteração só em memória.
+  // - Com webhook: exige success=true do Make; em falha, nada é aplicado.
+  // Retorna true quando a alteração local pode prosseguir.
+  const confirmRemoteWrite = useCallback(
+    (makeRes, successMessage) => {
+      if (!REMOTE_WRITES_ENABLED) {
+        addToast(
+          'Modo demonstração: alteração aplicada apenas nesta sessão (Make.com não configurado).',
+          'info'
+        );
+        return true;
+      }
+      if (!makeRes?.success) {
+        addToast(
+          `Falha ao persistir no Make/Google Sheets: ${makeRes?.error || 'resposta inválida do Make'}. Nenhuma alteração foi aplicada.`,
+          'error'
+        );
+        return false;
+      }
+      if (successMessage) addToast(successMessage, 'success');
+      // Reconcilia com a fonte de verdade (planilha) em segundo plano.
+      refreshData();
+      return true;
+    },
+    [addToast, refreshData]
+  );
+
   // 1. Aceitar sugestão da IA (1 clique) -> Envia "ACEITAR" ao Make
   const acceptAiSuggestion = useCallback(
     async (productId) => {
-      const target = products.find((p) => p.id === productId);
+      const target = products.find((p) => getProductKey(p) === productId || p.id === productId);
       if (!target || !target.sugestaoIA) return;
+      if (target.sugestaoIA.status !== 'PENDING') {
+        addToast('Esta sugestão já foi decidida anteriormente.', 'info');
+        return;
+      }
+      const targetKey = getProductKey(target);
 
-      pushSnapshot();
+      const days = calculateDaysRemaining(target.dataValidade);
+      if (days < 0) {
+        addToast('Produto vencido não pode receber preço promocional. Use o descarte.', 'error');
+        return;
+      }
+
       const suggestedPrice = Number(target.sugestaoIA.precoSugerido);
       const discount = Number(target.sugestaoIA.descontoPercentual || target.sugestaoIA.descontoSugerido || 0);
       const available = (target.quantidadeEmExposicao || 0) + (target.quantidadeNoSelfService || 0);
       const potentialRecovery = available * suggestedPrice;
       const suggestionId = target.sugestaoIA.suggestionId || target.sugestaoIA.id;
 
-      // Dispara decisão para o Make.com em segundo plano
-      enviarDecisaoPrecoMake({
-        decisionId: `DESC-${Date.now()}`,
+      const makeRes = await enviarDecisaoPrecoMake({
+        decisionId: `DEC-${Date.now()}`,
         suggestionId,
-        action: 'ACEITAR',
+        tipo_action: 'ACEITAR',
         customPrice: suggestedPrice,
         decididoPor: 'Dona Célia',
-      }).catch((err) => console.warn('[FreshFlow] Erro ao enviar aceitação para o Make:', err));
+        productId: target.id || target.productId,
+        dataValidade: target.dataValidade,
+        groupKey: target.groupKey || targetKey,
+      });
 
+      if (!confirmRemoteWrite(
+        makeRes,
+        `Sugestão da IA aplicada: R$ ${suggestedPrice.toFixed(2).replace('.', ',')} (${discount}% off) · Item disponível na Vitrine`
+      )) return;
+
+      pushSnapshot();
       setProducts((prev) =>
         prev.map((p) => {
-          if (p.id === productId) {
+          if (getProductKey(p) === targetKey) {
             return {
               ...p,
               precoAtual: suggestedPrice,
@@ -129,7 +209,8 @@ export function useInventory() {
         })
       );
 
-      // Registra movimentação de auditoria
+      // Registra movimentação local para feedback imediato; a versão
+      // canônica vem da aba Movimentacoes após o refresh.
       const mov = {
         produtoId: target.id,
         produtoNome: target.nome,
@@ -147,41 +228,47 @@ export function useInventory() {
       const res = await apiService.recordMovement(mov);
       setMovements((prev) => [res.movement, ...prev]);
 
-      addToast(
-        `Sugestão da IA aplicada: R$ ${suggestedPrice.toFixed(2).replace('.', ',')} (${discount}% off) · Item disponível na Vitrine`,
-        'success',
-        undoLastAction
-      );
-
       setTimeout(() => {
         setProducts((prev) =>
-          prev.map((p) => (p.id === productId ? { ...p, justApproved: false } : p))
+          prev.map((p) => (getProductKey(p) === targetKey ? { ...p, justApproved: false } : p))
         );
       }, 1500);
     },
-    [products, pushSnapshot, undoLastAction, addToast]
+    [products, pushSnapshot, confirmRemoteWrite, addToast]
   );
 
   // 2. Rejeitar sugestão da IA -> Envia "REJEITAR" ao Make
   const rejectAiSuggestion = useCallback(
     async (productId) => {
-      const target = products.find((p) => p.id === productId);
+      const target = products.find((p) => getProductKey(p) === productId || p.id === productId);
       if (!target || !target.sugestaoIA) return;
+      if (target.sugestaoIA.status !== 'PENDING') {
+        addToast('Esta sugestão já foi decidida anteriormente.', 'info');
+        return;
+      }
+      const targetKey = getProductKey(target);
 
-      pushSnapshot();
       const suggestionId = target.sugestaoIA.suggestionId || target.sugestaoIA.id;
 
-      // Dispara rejeição para o Make.com em segundo plano
-      enviarDecisaoPrecoMake({
-        decisionId: `DESC-${Date.now()}`,
+      const makeRes = await enviarDecisaoPrecoMake({
+        decisionId: `DEC-${Date.now()}`,
         suggestionId,
-        action: 'REJEITAR',
+        tipo_action: 'REJEITAR',
         decididoPor: 'Dona Célia',
-      }).catch((err) => console.warn('[FreshFlow] Erro ao enviar rejeição para o Make:', err));
+        productId: target.id || target.productId,
+        dataValidade: target.dataValidade,
+        groupKey: target.groupKey || targetKey,
+      });
 
+      if (!confirmRemoteWrite(
+        makeRes,
+        `Sugestão rejeitada. Preço mantido em R$ ${target.precoOriginal.toFixed(2).replace('.', ',')}`
+      )) return;
+
+      pushSnapshot();
       setProducts((prev) =>
         prev.map((p) => {
-          if (p.id === productId) {
+          if (getProductKey(p) === targetKey) {
             return {
               ...p,
               precoAtual: p.precoOriginal,
@@ -212,21 +299,16 @@ export function useInventory() {
 
       const res = await apiService.recordMovement(mov);
       setMovements((prev) => [res.movement, ...prev]);
-
-      addToast(
-        `Sugestão descartada. Preço mantido em R$ ${target.precoOriginal.toFixed(2).replace('.', ',')}`,
-        'info',
-        undoLastAction
-      );
     },
-    [products, pushSnapshot, undoLastAction, addToast]
+    [products, pushSnapshot, confirmRemoteWrite, addToast]
   );
 
   // 3. Personalizar Preço -> Validação estrita e envio de "PERSONALIZAR" ao Make
   const customizePrice = useCallback(
     async (productId, customPrice) => {
-      const target = products.find((p) => p.id === productId);
+      const target = products.find((p) => getProductKey(p) === productId || p.id === productId);
       if (!target) return false;
+      const targetKey = getProductKey(target);
 
       const numCustom = Number(customPrice);
       const minLimit = Math.max(
@@ -257,25 +339,32 @@ export function useInventory() {
         return false;
       }
 
-      pushSnapshot();
       const finalPrice = validation.calculatedPrice;
       const discount = validation.discountPercent;
       const available = (target.quantidadeEmExposicao || 0) + (target.quantidadeNoSelfService || 0);
       const potentialRecovery = available * finalPrice;
       const suggestionId = target.sugestaoIA?.suggestionId || target.sugestaoIA?.id;
 
-      // Dispara personalização para o Make.com
-      enviarDecisaoPrecoMake({
-        decisionId: `DESC-${Date.now()}`,
+      const makeRes = await enviarDecisaoPrecoMake({
+        decisionId: `DEC-${Date.now()}`,
         suggestionId,
-        action: 'PERSONALIZAR',
+        tipo_action: 'PERSONALIZAR',
         customPrice: finalPrice,
         decididoPor: 'Dona Célia',
-      }).catch((err) => console.warn('[FreshFlow] Erro ao enviar preço personalizado para o Make:', err));
+        productId: target.id || target.productId,
+        dataValidade: target.dataValidade,
+        groupKey: target.groupKey || targetKey,
+      });
 
+      if (!confirmRemoteWrite(
+        makeRes,
+        `Preço personalizado aplicado: R$ ${finalPrice.toFixed(2).replace('.', ',')} (${discount}% off) · Publicado na Vitrine`
+      )) return false;
+
+      pushSnapshot();
       setProducts((prev) =>
         prev.map((p) => {
-          if (p.id === productId) {
+          if (getProductKey(p) === targetKey) {
             return {
               ...p,
               precoAtual: finalPrice,
@@ -313,28 +402,23 @@ export function useInventory() {
       const res = await apiService.recordMovement(mov);
       setMovements((prev) => [res.movement, ...prev]);
 
-      addToast(
-        `Preço personalizado aplicado: R$ ${finalPrice.toFixed(2).replace('.', ',')} (${discount}% off) · Publicado na Vitrine`,
-        'success',
-        undoLastAction
-      );
-
       setTimeout(() => {
         setProducts((prev) =>
-          prev.map((p) => (p.id === productId ? { ...p, justApproved: false } : p))
+          prev.map((p) => (getProductKey(p) === targetKey ? { ...p, justApproved: false } : p))
         );
       }, 1500);
 
       return true;
     },
-    [products, pushSnapshot, undoLastAction, addToast]
+    [products, pushSnapshot, confirmRemoteWrite, addToast]
   );
 
   // 4. Registrar Destino Operacional (Descarte, Venda Normal, Venda Promocional, Self-Service)
   const registerDestination = useCallback(
     async (productId, actionType, quantity, notes = '') => {
-      const target = products.find((p) => p.id === productId);
+      const target = products.find((p) => getProductKey(p) === productId || p.id === productId);
       if (!target) return false;
+      const targetKey = getProductKey(target);
 
       if (!isActionAllowed(target, actionType)) {
         addToast(
@@ -352,7 +436,14 @@ export function useInventory() {
         return false;
       }
 
-      pushSnapshot();
+      const actionLabels = {
+        venda_normal: 'Venda Normal',
+        venda_promocional: 'Venda Promocional',
+        self_service_transfer: 'Transferência para Self-Service',
+        utilizacao_self_service: 'Utilização Efetiva no Self-Service',
+        descarte: 'Descarte Sanitário',
+      };
+
       const origPrice = Number(target.precoOriginal) || 0;
       const currentPrice = Number(target.precoAtual) || origPrice;
 
@@ -366,47 +457,6 @@ export function useInventory() {
         impactoTipo = 'neutro';
         impactoTexto = 'Transferência interna';
       }
-
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.id === productId) {
-            const updated = { ...p };
-            if (actionType === 'venda_normal' || actionType === 'venda_promocional') {
-              updated.quantidadeEmExposicao = Math.max(0, (p.quantidadeEmExposicao || 0) - qty);
-              updated.quantidadeVendida = (p.quantidadeVendida || 0) + qty;
-            } else if (actionType === 'self_service_transfer') {
-              updated.quantidadeEmExposicao = Math.max(0, (p.quantidadeEmExposicao || 0) - qty);
-              updated.quantidadeNoSelfService = (p.quantidadeNoSelfService || 0) + qty;
-            } else if (actionType === 'utilizacao_self_service') {
-              updated.quantidadeNoSelfService = Math.max(0, (p.quantidadeNoSelfService || 0) - qty);
-              updated.quantidadeUtilizadaSelfService = (p.quantidadeUtilizadaSelfService || 0) + qty;
-            } else if (actionType === 'doacao') {
-              updated.quantidadeEmExposicao = Math.max(0, (p.quantidadeEmExposicao || 0) - qty);
-              updated.quantidadeDoada = (p.quantidadeDoada || 0) + qty;
-            } else if (actionType === 'descarte') {
-              if ((p.quantidadeEmExposicao || 0) >= qty) {
-                updated.quantidadeEmExposicao -= qty;
-              } else {
-                const rem = qty - (p.quantidadeEmExposicao || 0);
-                updated.quantidadeEmExposicao = 0;
-                updated.quantidadeNoSelfService = Math.max(0, (p.quantidadeNoSelfService || 0) - rem);
-              }
-              updated.quantidadeDescartada = (p.quantidadeDescartada || 0) + qty;
-            }
-            return updated;
-          }
-          return p;
-        })
-      );
-
-      const actionLabels = {
-        venda_normal: 'Venda Normal',
-        venda_promocional: 'Venda Promocional',
-        self_service_transfer: 'Transferência para Self-Service',
-        utilizacao_self_service: 'Utilização Efetiva no Self-Service',
-        doacao: 'Doação',
-        descarte: 'Descarte Sanitário',
-      };
 
       const mov = {
         produtoId: target.id,
@@ -423,64 +473,101 @@ export function useInventory() {
           notes || `${actionLabels[actionType] || actionType} de ${qty} un. confirmada pela gerente.`,
       };
 
-      // Para DESCARTE: dispara DESCARTAR_LOTE no Make e remove produto se saldo zerado
-      if (actionType === 'descarte') {
-        const groupKey = JSON.stringify([target.id, target.dataValidade]);
-
-        // Dispara em segundo plano — não bloqueia a UI
-        callMakeWebhook('DESCARTAR_LOTE', {
-          groupKey,
-          productId: target.id,
+      // Descarte: a rota DESCARTAR_LOTE do Make grava as abas Descarte e
+      // Movimentacoes e remove o grupo de Produtos. Exige confirmação
+      // remota ANTES de qualquer alteração local.
+      if (actionType === 'descarte' && REMOTE_WRITES_ENABLED) {
+        const response = await descartarLoteMake({
+          groupKey: target.groupKey || targetKey,
+          productId: target.id || target.productId,
+          dataValidade: target.dataValidade,
           lote: target.lote,
           quantidade: qty,
-          motivo: 'Descarte operacional',
+          motivo: notes || 'Produto vencido bloqueado para venda',
           responsavel: 'Dona Célia',
-        })
-          .then((response) => {
-            // Remove o produto da lista se saldo zerado ou Make confirmou conclusão
-            const novoSaldo = available - qty;
-            if (novoSaldo <= 0 || response?.status === 'CONCLUIDO') {
-              setProducts((prev) => prev.filter((p) => p.id !== productId));
-            }
-          })
-          .catch(() => {
-            // Silencioso — a rota DESCARTAR_LOTE pode não estar ativa no Make ainda
-            // Remove localmente se saldo zerado
-            if (available - qty <= 0) {
-              setProducts((prev) => prev.filter((p) => p.id !== productId));
-            }
-          });
+        });
+
+        if (!confirmRemoteWrite(response)) return false;
+      } else if (!REMOTE_WRITES_ENABLED) {
+        addToast('Modo demonstração: movimentação aplicada apenas nesta sessão.', 'info');
+      } else {
+        // Não existe rota Make dedicada para baixa de estoque por
+        // venda/self-service. Tentamos registrar em Movimentacoes via
+        // MOVIMENTACAO_ESTOQUE; se o cenário não existir, o aviso deixa
+        // claro que o registro ficou apenas nesta sessão.
+        const remoteMov = await registrarMovimentacaoMake({
+          ...mov,
+          productId: target.id || target.productId,
+          dataValidade: target.dataValidade,
+          groupKey: target.groupKey || targetKey,
+        });
+        if (!remoteMov?.success) {
+          addToast(
+            `Movimentação "${actionLabels[actionType]}" registrada apenas nesta sessão — o Make não confirmou a gravação na aba Movimentacoes.`,
+            'info'
+          );
+        }
       }
 
-      // Dispara registro no Make silenciosamente e salva no histórico local
+      pushSnapshot();
+      setProducts((prev) =>
+        prev.map((p) => {
+          if (getProductKey(p) === targetKey) {
+            const updated = { ...p };
+            if (actionType === 'venda_normal' || actionType === 'venda_promocional') {
+              updated.quantidadeEmExposicao = Math.max(0, (p.quantidadeEmExposicao || 0) - qty);
+              updated.quantidadeVendida = (p.quantidadeVendida || 0) + qty;
+            } else if (actionType === 'self_service_transfer') {
+              updated.quantidadeEmExposicao = Math.max(0, (p.quantidadeEmExposicao || 0) - qty);
+              updated.quantidadeNoSelfService = (p.quantidadeNoSelfService || 0) + qty;
+            } else if (actionType === 'utilizacao_self_service') {
+              updated.quantidadeNoSelfService = Math.max(0, (p.quantidadeNoSelfService || 0) - qty);
+              updated.quantidadeUtilizadaSelfService = (p.quantidadeUtilizadaSelfService || 0) + qty;
+            } else if (actionType === 'descarte') {
+              if ((p.quantidadeEmExposicao || 0) >= qty) {
+                updated.quantidadeEmExposicao -= qty;
+              } else {
+                const rem = qty - (p.quantidadeEmExposicao || 0);
+                updated.quantidadeEmExposicao = 0;
+                updated.quantidadeNoSelfService = Math.max(0, (p.quantidadeNoSelfService || 0) - rem);
+              }
+              updated.quantidadeDescartada = (p.quantidadeDescartada || 0) + qty;
+            }
+            return updated;
+          }
+          return p;
+        })
+      );
+
       const res = await apiService.recordMovement(mov);
       setMovements((prev) => [res.movement, ...prev]);
 
       addToast(
         `Movimentação registrada: ${actionLabels[actionType] || actionType} (${qty} un.)`,
-        actionType === 'descarte' ? 'info' : 'success',
-        undoLastAction
+        actionType === 'descarte' ? 'info' : 'success'
       );
       return true;
     },
-    [products, pushSnapshot, undoLastAction, addToast]
+    [products, pushSnapshot, confirmRemoteWrite, addToast]
   );
 
   // 5. Cadastrar Novo Lote com Regra de Consolidação (Soma de Estoque se mesmo nome e validade)
   const createNewLot = useCallback(
     async (newLotData) => {
-      pushSnapshot();
-
       const normalizedName = newLotData.nome.trim().toLowerCase();
       const targetValidity = newLotData.dataValidade;
       const additionalQty = Number(newLotData.quantidadeInicial) || 1;
       const newLotCode = newLotData.lote.trim();
 
-      // Dispara envio para o Make.com via CADASTRAR_LOTE
-      cadastrarLoteMake({
+      // Persiste primeiro no Make/Sheets; só atualiza a tela após confirmação.
+      const makeRes = await cadastrarLoteMake({
         ...newLotData,
+        marca: newLotData.marca || 'Carrefort',
         responsavel: 'Dona Célia',
-      }).catch((err) => console.warn('[FreshFlow] Erro ao sincronizar lote com Make:', err));
+      });
+      if (!confirmRemoteWrite(makeRes)) return false;
+
+      pushSnapshot();
 
       // Verifica se já existe um item com o mesmo nome e mesma data de validade
       const existingIndex = products.findIndex(
@@ -532,7 +619,7 @@ export function useInventory() {
 
         setTimeout(() => {
           setProducts((prev) =>
-            prev.map((p) => (p.id === existing.id ? { ...p, justAdded: false } : p))
+            prev.map((p) => (getProductKey(p) === getProductKey(existing) ? { ...p, justAdded: false } : p))
           );
         }, 1600);
 
@@ -545,7 +632,7 @@ export function useInventory() {
       const numDesconto = Number(newLotData.descontoInicial || 0);
       const numPrecoAtual = Number((numPrecoOriginal * (1 - numDesconto / 100)).toFixed(2));
 
-      const formattedLot = {
+      const formattedLot = withGroupKey({
         id: newId,
         nome: newLotData.nome.trim(),
         marca: newLotData.marca || 'Carrefort',
@@ -558,7 +645,7 @@ export function useInventory() {
         quantidadeDoada: 0,
         quantidadeDescartada: 0,
         quantidadeUtilizadaSelfService: 0,
-        dataExposicao: newLotData.dataExposicao || REFERENCE_DATE,
+        dataExposicao: newLotData.dataExposicao || getTodaySaoPaulo(),
         dataValidade: targetValidity,
         precoOriginal: numPrecoOriginal,
         precoMinimo: Number(newLotData.precoMinimo || numPrecoOriginal * 0.4),
@@ -569,11 +656,11 @@ export function useInventory() {
           newLotData.imagemUrl ||
           'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=600&q=80',
         justAdded: true,
-      };
+      });
 
-      // Gera sugestão inicial heurística se estiver na faixa de análise
-      const days = calculateDaysRemaining(formattedLot.dataValidade);
-      if (days >= 0 && days <= 5) {
+      // Sugestão local só é gerada em modo demonstração; em produção a
+      // recomendação deve vir do Gemini via rota ANALISAR_ESTOQUE do Make.
+      if (!REMOTE_WRITES_ENABLED && isEligibleForAi(formattedLot)) {
         formattedLot.sugestaoIA = apiService.generateLocalAiSuggestion(formattedLot);
       }
 
@@ -603,79 +690,74 @@ export function useInventory() {
 
       setTimeout(() => {
         setProducts((prev) =>
-          prev.map((p) => (p.id === formattedLot.id ? { ...p, justAdded: false } : p))
+          prev.map((p) => (getProductKey(p) === getProductKey(formattedLot) ? { ...p, justAdded: false } : p))
         );
       }, 1600);
 
       return true;
     },
-    [products, pushSnapshot, addToast]
+    [products, pushSnapshot, confirmRemoteWrite, addToast]
   );
 
-  // 6. Rodar Análise com IA (Chama ANALISAR_ESTOQUE no Make com fallback seguro)
+  // 6. Rodar Análise com IA (Chama ANALISAR_ESTOQUE no Make/Gemini)
   const runAiSimulation = useCallback(
     async (targetProductIds = []) => {
       setAiSimulationLoading(true);
       addToast('Conectando ao Make.com e consultando Gemini AI para análise de preços...', 'info');
 
       try {
-        const productIdsToAnalyze =
-          Array.isArray(targetProductIds) && targetProductIds.length > 0
-            ? targetProductIds
-            : products
-                .filter((p) => {
-                  const d = calculateDaysRemaining(p.dataValidade);
-                  const disp = (p.quantidadeEmExposicao || 0) + (p.quantidadeNoSelfService || 0);
-                  return d >= 0 && d <= 7 && disp > 0;
-                })
-                .map((p) => p.id);
+        const selected = Array.isArray(targetProductIds) ? targetProductIds : [];
+        const eligible = products.filter((p) => {
+          const selectedMatch =
+            selected.length === 0 ||
+            selected.includes(p.id) ||
+            selected.includes(getProductKey(p));
+          return selectedMatch && isEligibleForAi(p);
+        });
+        // productIds deve ser único: o mesmo produto pode ter vários lotes.
+        const productIdsToAnalyze = [...new Set(eligible.map((p) => p.id || p.productId).filter(Boolean))];
 
-        // Chama o Webhook do Make
+        if (REMOTE_WRITES_ENABLED && productIdsToAnalyze.length === 0) {
+          addToast('Nenhum lote elegível para análise (janela de 0–7 dias com estoque).', 'info');
+          return;
+        }
+
         const response = await analisarEstoqueMake(productIdsToAnalyze);
 
-        let newSuggestionsCount = 0;
-
-        if (response && response.success && Array.isArray(response.results) && response.results.length > 0) {
-          // Processa retorno remoto do Make + Gemini
-          const resultsMap = new Map();
-          response.results.forEach((item) => {
-            const key = item.productId || item.id || item.groupKey;
-            if (key) resultsMap.set(key, item);
-          });
-
-          setProducts((prev) =>
-            prev.map((p) => {
-              const remote = resultsMap.get(p.id) || resultsMap.get(p.lote);
-              if (remote && remote.status === 'PENDING') {
-                newSuggestionsCount++;
-                return {
-                  ...p,
-                  sugestaoIA: {
-                    ativo: true,
-                    suggestionId: remote.suggestionId || `SUG-${p.id}-${Date.now().toString().slice(-4)}`,
-                    precoSugerido: Number(remote.suggestedPrice || remote.precoSugerido),
-                    descontoSugerido: Number(remote.discountPercent || remote.descontoSugerido || remote.descontoPercentual),
-                    descontoPercentual: Number(remote.discountPercent || remote.descontoSugerido || remote.descontoPercentual),
-                    motivo: remote.reason || remote.motivo || remote.justificativa || 'Recomendação gerada por Gemini AI.',
-                    justificativa: remote.reason || remote.motivo || remote.justificativa || 'Recomendação gerada por Gemini AI.',
-                    urgency: remote.urgency || 'NORMAL',
-                    status: 'PENDING',
-                  },
-                };
-              }
-              return p;
-            })
+        if (REMOTE_WRITES_ENABLED && !response?.success) {
+          addToast(
+            `Análise de IA falhou: ${response?.error || 'o Make não respondeu'}. Os dados anteriores foram mantidos.`,
+            'error'
           );
+          return;
+        }
+
+        let newSuggestionsCount = 0;
+        const remoteMapped = apiService.applyRemoteAiResults(products, response);
+        if (remoteMapped.applied > 0) {
+          newSuggestionsCount = remoteMapped.applied;
+          setProducts(remoteMapped.products);
+          addToast(
+            `Análise concluída: ${newSuggestionsCount} sugestão(ões) da IA aplicadas aos lotes.`,
+            'success'
+          );
+        } else if (REMOTE_WRITES_ENABLED) {
+          // O Make pode processar a IA de forma assíncrona e gravar as
+          // sugestões na aba SugestoesIA depois da resposta. Atualizamos
+          // os dados compartilhados para refletir o que já estiver gravado.
+          addToast(
+            response?.accepted
+              ? 'Análise enviada ao Make/Gemini. As sugestões aparecerão na planilha em instantes — atualize os dados.'
+              : 'Análise concluída sem novas sugestões para os lotes elegíveis.',
+            'info'
+          );
+          refreshData();
         } else {
-          // Fallback heurístico inteligente local
+          // Modo demonstração: gera sugestões locais explícitas.
           setProducts((prev) =>
             prev.map((p) => {
-              const d = calculateDaysRemaining(p.dataValidade);
-              const disp = (p.quantidadeEmExposicao || 0) + (p.quantidadeNoSelfService || 0);
-              const shouldAnalyze =
-                productIdsToAnalyze.length === 0 || productIdsToAnalyze.includes(p.id);
-
-              if (shouldAnalyze && d >= 0 && d <= 7 && disp > 0 && (!p.sugestaoIA || p.sugestaoIA.status === 'PENDING')) {
+              const shouldAnalyze = eligible.some((item) => getProductKey(item) === getProductKey(p));
+              if (shouldAnalyze && (!p.sugestaoIA || p.sugestaoIA.status === 'PENDING')) {
                 const sug = apiService.generateLocalAiSuggestion(p);
                 if (sug) newSuggestionsCount++;
                 return { ...p, sugestaoIA: sug };
@@ -683,20 +765,19 @@ export function useInventory() {
               return p;
             })
           );
+          addToast(
+            `Análise de IA (demonstração) concluída: ${newSuggestionsCount} sugestões locais geradas.`,
+            'success'
+          );
         }
-
-        addToast(
-          `Análise concluída com sucesso! ${newSuggestionsCount} sugestões inteligentes da IA aguardam sua revisão.`,
-          'success'
-        );
       } catch (err) {
         console.warn('[FreshFlow] Erro na análise com IA:', err);
-        addToast('Análise de IA concluída com dados locais seguros.', 'info');
+        addToast('Falha na análise de IA. Tente novamente.', 'error');
       } finally {
         setAiSimulationLoading(false);
       }
     },
-    [products, addToast]
+    [products, addToast, refreshData]
   );
 
   // Produtos filtrados apenas por categoria e busca (SEM filtro de urgência, para os chips)
@@ -704,17 +785,31 @@ export function useInventory() {
     let result = [...products];
 
     if (categoryFilter !== 'Todas') {
-      result = result.filter((p) => p.categoria.toLowerCase() === categoryFilter.toLowerCase());
+      result = result.filter((p) => (p.categoria || '').toLowerCase() === categoryFilter.toLowerCase());
     }
 
     if (searchQuery.trim() !== '') {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter(
-        (p) =>
-          p.nome.toLowerCase().includes(q) ||
-          p.marca.toLowerCase().includes(q) ||
-          p.lote.toLowerCase().includes(q)
-      );
+      const q = searchQuery.toLowerCase().trim().replace(/\s+/g, ' ');
+      result = result.filter((p) => {
+        const meta = getUrgencyMetadata(calculateDaysRemaining(p.dataValidade));
+        const haystack = [
+          p.nome,
+          p.produtoNome,
+          p.marca,
+          p.categoria,
+          p.lote,
+          p.id,
+          p.productId,
+          p.groupKey,
+          meta.label,
+          meta.key,
+          p.sugestaoIA?.justificativa,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(q);
+      });
     }
 
     return result;
@@ -728,10 +823,11 @@ export function useInventory() {
       result = result.filter((p) => {
         const days = calculateDaysRemaining(p.dataValidade);
         if (urgencyFilter === 'Vencido') return days < 0;
+        if (urgencyFilter === 'Vence Hoje') return days === 0;
         if (urgencyFilter === 'Vence Hoje/Amanhã') return days === 0 || days === 1;
-        if (urgencyFilter === 'Próximo') return days > 1 && days <= 2;
-        if (urgencyFilter === 'Monitoramento') return days > 2 && days <= 5;
-        if (urgencyFilter === 'No Prazo') return days > 5;
+        if (urgencyFilter === 'Próximo') return days >= 1 && days <= 7;
+        if (urgencyFilter === 'Atenção') return days >= 8 && days <= 15;
+        if (urgencyFilter === 'Normal' || urgencyFilter === 'No Prazo') return days > 15;
         return true;
       });
     }
@@ -744,12 +840,19 @@ export function useInventory() {
     return calculateDashboardKpis(products, movements);
   }, [products, movements]);
 
+  // Série diária de recuperação/descarte derivada das movimentações reais
+  const dailyWaste = useMemo(() => buildDailyWasteSeries(movements), [movements]);
+
   return {
     products,
     filteredProducts,
     productsForUrgencyCount,
     movements,
     loading,
+    refreshing,
+    dataSource,
+    dataError,
+    isDemoMode: dataSource === 'mock',
     activeTab,
     setActiveTab,
     categoryFilter,
@@ -768,6 +871,8 @@ export function useInventory() {
     toasts,
     removeToast,
     kpis,
+    dailyWaste,
+    refreshData,
     acceptAiSuggestion,
     rejectAiSuggestion,
     customizePrice,

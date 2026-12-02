@@ -16,6 +16,12 @@ export default function App() {
     productsForUrgencyCount,
     movements,
     loading,
+    refreshing,
+    dataSource,
+    dataError,
+    isDemoMode,
+    dailyWaste,
+    refreshData,
     activeTab,
     setActiveTab,
     categoryFilter,
@@ -63,12 +69,18 @@ export default function App() {
       onOpenLotModal={() => setIsLotModalOpen(true)}
       toasts={toasts}
       onDismissToast={removeToast}
+      dataSource={dataSource}
+      dataError={dataError}
+      isDemoMode={isDemoMode}
+      refreshing={refreshing}
+      onRefreshData={refreshData}
     >
       {/* 1. Tela 1: Dashboard */}
       {activeTab === 'dashboard' && (
         <DashboardView
           kpis={kpis}
           products={filteredProducts}
+          dailyWaste={dailyWaste}
           onNavigateToTab={setActiveTab}
           onApplyUrgencyFilter={(urgency) => {
             setUrgencyFilter(urgency);
@@ -96,6 +108,8 @@ export default function App() {
             setDestinationModalItem({ product, defaultAction })
           }
           onRunAiSimulation={runAiSimulation}
+          onRefreshData={refreshData}
+          refreshing={refreshing}
           onRestoreFefo={() => {
             setUrgencyFilter('Todos');
             setSearchQuery('');

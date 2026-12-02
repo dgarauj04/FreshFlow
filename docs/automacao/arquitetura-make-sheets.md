@@ -2,33 +2,28 @@
 
 ## 1. Visão Geral da Arquitetura
 
-O **FreshFlow** utiliza o **Make.com** como camada de orquestração entre a interface administrativa (React), o armazenamento estruturado (**Google Sheets**) e o motor de inteligência artificial (**Google Gemini AI**).
+O **FreshFlow** utiliza um **cenário unificado no Make.com** (com Webhook único e `Router` por `tipo_operacao`) como camada de orquestração entre a interface administrativa (React), o armazenamento estruturado (**Google Sheets**) e o motor de inteligência artificial (**Google Gemini AI**).
 
 A IA atua exclusivamente como **assistente de recomendação** (`status: PENDING`). Nenhuma alteração de preço ou baixa de estoque ocorre sem ação explícita da gerente de setor (Dona Célia).
 
 ```text
-[React Admin] ──(1. Solicita análise)──> [Make: analisar_estoque] ──> [Google Sheets: Produtos]
-                                                   │
-                                        (2. Valida regras FEFO)
-                                                   │
-                                                   ▼
-                                          [Google Gemini AI]
-                                                   │
-                                        (3. Grava sugestão PENDING)
-                                                   ▼
-[React Admin] <──(4. Exibe sugestões)─── [Google Sheets: SugestoesIA]
-      │
-(5. Gerente: Aceitar / Personalizar / Rejeitar)
-      │
-      ▼
-[Make: decisao_preco] ──> Atualiza [Produtos], [SugestoesIA] e registra auditoria em [Movimentacoes]
+                                      ┌── Rota 1 (ANALISAR_ESTOQUE) ──> [Produtos] → [FEFO + Gemini] → [SugestoesIA]
+                                      │
+[React Admin] ──(Webhook Único)──> [Router] ──┼── Rota 2 (DECISAO_PRECO) ─────> [Validação] → [Produtos + SugestoesIA + Movimentacoes]
+                                      │
+                                      ├── Rota 3 (CADASTRAR_LOTE) ────> [Busca Nome+Validade] → [Soma ou Cria em Produtos + Movimentacoes]
+                                      │
+                                      ├── Rota 4 (DESCARTAR_LOTE) ────> [Grava em Descarte + Movimentacoes] → [Remove de Produtos]
+                                      │
+                                      └── Fallback (Operação inválida) ──> [HTTP 400]
 ```
 
+![Arquitetura Make](../design/make-arquitetura.png)
 ---
 
 ## 2. Estrutura de Dados (Google Sheets)
 
-A planilha operacional é composta por três abas principais. As datas civis seguem o padrão ISO `YYYY-MM-DD` (fuso `America/Sao_Paulo`) e os valores monetários são armazenados como números decimais em BRL.
+A planilha operacional é composta por **quatro abas principais** (`Produtos`, `SugestoesIA`, `Movimentacoes` e `Descarte`). As datas civis seguem o padrão ISO `YYYY-MM-DD` (fuso `America/Sao_Paulo`), gravadas com `Value input option = RAW` no Make para evitar conversão automática de formato pelo Google Sheets, e os valores monetários são armazenados como números decimais em BRL.
 
 ### 2.1 Aba `Produtos`
 Cada linha representa um grupo operacional único identificado pela chave composta **`productId` + `dataValidade`** (`groupKey`, ex.: `["PAD-001","2026-11-24"]`).
@@ -89,6 +84,24 @@ Trilha de auditoria imutável para decisões de preço e movimentações física
 | `responsavel` | Texto | Usuário que executou a ação. |
 | `dataHora` | Timestamp ISO | Momento exato do registro. |
 
+### 2.4 Aba `Descarte`
+Registra os lotes removidos da área de vendas por vencimento ou perda operacional antes da exclusão da linha ativa na aba `Produtos`.
+
+| Coluna | Tipo | Obrigatória | Descrição |
+| :--- | :--- | :---: | :--- |
+| `descarteId` | Texto (PK) | Sim | Identificador único do registro de descarte. |
+| `groupKey` | Texto | Sim | Chave do grupo descartado (`productId` + `dataValidade`). |
+| `productId` | Texto | Sim | Código identificador do produto. |
+| `nome` | Texto | Sim | Nome do produto descartado. |
+| `categoria` | Enum | Sim | `Padaria`, `Frios e Laticínios` ou `Hortifrúti`. |
+| `lote` | Texto | Não | Código(s) do(s) lote(s) descartado(s). |
+| `dataValidade` | Data ISO | Sim | Data de validade do item descartado (`YYYY-MM-DD`). |
+| `quantidadeDescartada` | Número > 0 | Sim | Quantidade total retirada de exposição. |
+| `precoOriginal` | Número > 0 | Sim | Preço unitário original para cálculo de perda. |
+| `valorPerdaTotal` | Número > 0 | Sim | Prejuízo financeiro total (`precoOriginal * quantidadeDescartada`). |
+| `motivo` | Texto | Sim | Justificativa do descarte (ex.: `Produto vencido bloqueado para venda`). |
+| `responsavel` | Texto | Sim | Operador que registrou a baixa (ex.: `Dona Célia`). |
+| `dataDescarte` | Timestamp ISO | Sim | Data e hora da operação de descarte. |
 ---
 
 ## 3. Regras de Negócio e Validações Determinísticas
@@ -111,41 +124,141 @@ Antes de acionar a IA ou persistir qualquer alteração, o Make aplica validaç�
 
 ---
 
-## 4. Contratos de Webhook (Make.com)
+## 4. Contratos do Webhook Unificado (Make.com)
 
-### Cenário 1: `analisar_estoque`
+Todas as chamadas `POST` são enviadas para a **URL única do Webhook** utilizando o envelope padrão `{ "tipo_operacao": "...", "dados": { ... } }`.
+
+### Rota 1: `ANALISAR_ESTOQUE`
 * **Entrada (POST JSON):**
   ```json
   {
-    "requestId": "REQ-20261124-001",
-    "productIds": ["PAD-001"]
+    "tipo_operacao": "ANALISAR_ESTOQUE",
+    "dados": {
+      "requestId": "REQ-20261128-001",
+      "productIds": []
+    }
   }
   ```
-  *(Nota: `productIds` é opcional; se omitido, analisa todos os produtos elegíveis da loja).*
-* **Fluxo interno:** Recebe webhook → lê `Produtos` → normaliza números/datas e calcula `diasRestantes` → filtra itens elegíveis sem pendência ativa → envia payload ao Gemini → valida JSON de retorno → grava em `SugestoesIA` como `PENDING` → retorna JSON consolidado.
+  *(Nota: `productIds` é opcional; quando vazio `[]`, analisa todos os produtos elegíveis da loja).*
+* **Fluxo interno:** Lê `Produtos` → calcula `diasRestantes` (com `Error Handler — Resume` para datas inválidas) → normaliza valores numéricos → classifica urgência FEFO e piso em centavos → filtra itens elegíveis (`0 a 7 dias` com saldo `> 0`) sem sugestão `PENDING` ativa → consulta o **Google Gemini AI** (`application/json`) → valida retorno via `Parse JSON` e filtros numéricos → grava em `SugestoesIA` → consolida via `Array aggregator` → retorna HTTP 200.
 
-### Cenário 2: `decisao_preco`
+### Rota 2: `DECISAO_PRECO`
 * **Entrada (POST JSON):**
   ```json
   {
-    "decisionId": "DEC-20261124-001",
-    "suggestionId": "SUG-20261124-001",
-    "action": "PERSONALIZAR",
-    "customPrice": 15.00,
-    "decididoPor": "Dona Célia"
+    "tipo_operacao": "DECISAO_PRECO",
+    "dados": {
+      "decisionId": "DEC-20261128-001",
+      "suggestionId": "SUG-20261128-001",
+      "tipo_action": "PERSONALIZAR",
+      "customPrice": 15.00,
+      "decididoPor": "Dona Célia"
+    }
   }
   ```
-  *(Nota: `action` aceita `ACEITAR`, `REJEITAR` ou `PERSONALIZAR`; `customPrice` é obrigatório apenas quando `action = PERSONALIZAR`).*
+  *(Nota: `tipo_action` aceita `ACEITAR`, `REJEITAR` ou `PERSONALIZAR`; `customPrice` é obrigatório apenas quando `tipo_action = PERSONALIZAR`).*
+* **Fluxo interno:** Verifica idempotência (`decisionId`) em `Movimentacoes` → busca sugestão `PENDING` e produto ativo → valida validade (`>= hoje`, exceto para `REJEITAR`) e saldo → bifurca por `tipo_action`:
+  * `ACEITAR` / `PERSONALIZAR`: Atualiza `precoAtual` e `versao` em `Produtos`, marca `APPROVED` em `SugestoesIA` e registra auditoria em `Movimentacoes`.
+  * `REJEITAR`: Mantém `Produtos` inalterado, marca `REJECTED` em `SugestoesIA` e registra `sugestao_rejeitada` em `Movimentacoes`.
+
+### Rota 3: `CADASTRAR_LOTE`
+* **Entrada (POST JSON):**
+  ```json
+  {
+    "tipo_operacao": "CADASTRAR_LOTE",
+    "dados": {
+      "nome": "Pão Francês Artesanal 500g",
+      "categoria": "Padaria",
+      "lote": "LOTE-PAD-031",
+      "quantidadeInicial": 40,
+      "dataExposicao": "2026-11-28",
+      "dataValidade": "2026-11-29",
+      "precoOriginal": 10.00,
+      "descontoInicial": 0,
+      "responsavel": "Dona Célia"
+    }
+  }
+  ```
+* **Fluxo interno:** Normaliza nome (`lower(trim(nome))`) e data (`YYYY-MM-DD`) e verifica na aba `Produtos` se já existe item com **mesmo nome e mesma validade**:
+  * **Se existir:** Soma `quantidadeInicial` em `quantidadeEmExposicao`, anexa o código de lote no array `lotes`, incrementa `versao`, registra `entrada_lote` em `Movimentacoes` e retorna HTTP 200 (`QUANTIDADE_SOMADA`).
+  * **Se não existir:** Cria nova linha em `Produtos` (`RAW`), registra `cadastro_lote` em `Movimentacoes` e retorna HTTP 201 (`NOVO_LOTE_CRIADO`).
+
+### Rota 4: `DESCARTAR_LOTE`
+* **Entrada (POST JSON):**
+  ```json
+  {
+    "tipo_operacao": "DESCARTAR_LOTE",
+    "dados": {
+      "groupKey": "[\"PAD-014\",\"2026-11-16\"]",
+      "productId": "PAD-014",
+      "lote": "LOTE-PAD-014",
+      "quantidade": 4,
+      "motivo": "Produto vencido bloqueado para venda",
+      "responsavel": "Dona Célia"
+    }
+  }
+  ```
+* **Fluxo interno:** Localiza o item em `Produtos` → grava registro de perda na aba `Descarte` → grava evento `descarte` em `Movimentacoes` → remove a linha de `Produtos` (`Delete a Row`) → retorna HTTP 200 (`status: "CONCLUIDO"`).
 
 ---
 
 ## 5. Status Atual da Implementação e Próximos Passos
 
-### Concluído (Núcleo Lógico no Make)
-* **Cenário Principal (`5062742`):** Estrutura de recebimento, leitura, tratamento de erros (`Resume`), normalização de moeda/datas BRL, classificação FEFO e montagem do payload para o Gemini configurados.
-* **Cenário de Homologação (`5063220`) e Rascunho de Decisão (`5063231`):** Fluxos de validação de regras comerciais e limites de desconto testados com dados controlados (fixtures).
+### Concluído (Make.com + Google Sheets + Gemini)
+* **Cenário Unificado:** Webhook único com `Router` principal e sub-routers configurados para todas as 4 operações (`ANALISAR_ESTOQUE`, `DECISAO_PRECO`, `CADASTRAR_LOTE`, `DESCARTAR_LOTE`) e rota Fallback HTTP 400.
+* **Núcleo de IA e Regras FEFO:** Integração ativa com **Google Gemini AI** (`application/json`), tratamento de erros de data (`Resume`), normalização numérica (`parseNumber`) e validação comercial em centavos.
+* **Persistência em Planilha:** Abas `Produtos`, `SugestoesIA`, `Movimentacoes` e `Descarte` conectadas com gravação `RAW`, soma automática de lotes idênticos e idempotência por `decisionId`.
 
 ### Pendências para Integração Final (Tech Lead & AI Builder)
-* [ ] Criar as abas `SugestoesIA` e `Movimentacoes` na planilha oficial do Google Sheets conforme o schema da Seção 2.
-* [ ] Configurar a credencial/conexão ativa do **Google Gemini AI** no Make e ativar os módulos de escrita (`Add a Row` / `Update a Row`).
-* [ ] Conectar as URLs dos webhooks gerados no Make às chamadas de serviço do Front-end React (`src/services/api.js`) e validar o alinhamento das faixas de urgência entre UI e automação com a PO.
+* [ X ] Criar as abas `SugestoesIA` e `Movimentacoes` na planilha oficial do Google Sheets conforme o schema da Seção 2.
+* [ X ] Configurar a credencial/conexão ativa do **Google Gemini AI** no Make e ativar os módulos de escrita (`Add a Row` / `Update a Row`).
+* [ X ] Conectar as URLs dos webhooks gerados no Make às chamadas de serviço do Front-end React (`src/services/api.js`) e validar o alinhamento das faixas de urgência entre UI e automação com a PO.
+
+---
+
+## 6. Cabeçalhos Reais Observados na Planilha (verificado em 30/11/2026)
+
+A planilha de produção usa cabeçalhos em **snake_case pt-BR**, diferentes do schema camelCase da Seção 2. O frontend (`src/utils/sheetsMapper.js`) aceita **ambos** os formatos.
+
+### Aba `Produtos` (53 linhas — 1 linha por lote/grupo)
+`id_produto | produto_nome | marca | categoria | lote | quantidadeInicial | quantidadeEmExposicao | quantidadeNoSelfService | quantidadeVendida | quantidadeDescartada | quantidadeUtilizadaSelfService | dataExposicao | dataValidade | precoOriginal | precoMinimo | precoAtual | descontoPercentual | id_iasugestao | sugestaoIA_precoSugerido | sugestaoIA_descontoPercentual | sugestaoIA_justificativa | sugestaoIA_status | atualizadoEm | imagemUrl`
+
+* Chave do grupo: `id_produto` + `dataValidade` (única na planilha — verificado, 0 duplicatas).
+* A sugestão vigente também fica **embutida na própria linha** (`id_iasugestao` + `sugestaoIA_*`); a aba `SugestoesIA` é a fonte canônica e tem precedência no merge.
+* Datas chegam como `dd/mm/aaaa`; preços como número decimal BRL; percentuais podem chegar como fração (0.3) — o mapper normaliza para pontos percentuais.
+
+### Aba `SugestoesIA` (histórico de sugestões e decisões)
+`id_iasugestao | requestId | id_produto | dataValidade | precoSugerido | descontoPercentual | justificativa | urgency | status | criadoEm | provedor | decisionId | acaoDecisao | precoFinal | decididoPor | decididoEm`
+
+* Vínculo com o produto: `id_produto` + `dataValidade` (não existe coluna `groupKey`).
+* `status`: `PENDING` | `APPROVED` | `REJECTED` (+ `INVALIDATED`/`NO_SUGGESTION` ignorados).
+
+### Aba `Movimentacoes`
+`id_movimentacao | id_produto | produto_nome | lote | tipo | quantidade | precoUnitario | precoOriginal | dataHora | responsavel | impactoTipo | impactoTexto | observacoes | decisionId | suggestionId | dataValidade | precoFinal | acaoDecisao`
+
+### Aba `Descarte`
+`id_descarte | id_produto | produto_nome | lote | categoria | quantidadeDescartada | precoUnitario | precoOriginal | dataDescarte | responsavel | impactoTipo | valorPerda | observacoes`
+
+* Os mesmos eventos de descarte aparecem nas abas `Movimentacoes` (tipo=`descarte`) e `Descarte`; o frontend deduplica por `id_produto + dataHora + quantidade`.
+
+---
+
+## 7. Operações do Webhook — status real
+
+Envelope: `POST {VITE_MAKE_WEBHOOK_URL}` com `{ "tipo_operacao": "...", "dados": { ... } }`.
+
+| Operação | Direção | Status | Observação |
+| :--- | :--- | :--- | :--- |
+| ~~`CONSULTAR_DADOS`~~ | leitura | **removida** | A leitura das 4 abas é feita diretamente pelo frontend via endpoint público gviz do Google Sheets (`VITE_GOOGLE_SHEETS_URL`). O Make permanece apenas para operações de escrita. |
+| `ANALISAR_ESTOQUE` | escrita/leitura | implementado | `{ requestId, productIds[], loja }` → grava em `SugestoesIA`. Resposta pode ser `accepted` (assíncrono) ou trazer `results/sugestoes` aplicáveis. |
+| `DECISAO_PRECO` | escrita | implementado | `{ decisionId, suggestionId, tipo_action: ACEITAR\|REJEITAR\|PERSONALIZAR, customPrice?, productId?, dataValidade?, groupKey?, decididoPor }`. O frontend agora envia `productId`/`dataValidade`/`groupKey` como correlação extra. |
+| `CADASTRAR_LOTE` | escrita | implementado | `{ nome, categoria, lote, quantidadeInicial, dataExposicao, dataValidade, precoOriginal, descontoInicial, marca?, responsavel }`. Make decide soma (`QUANTIDADE_SOMADA`) ou novo lote (`NOVO_LOTE_CRIADO`). |
+| `DESCARTAR_LOTE` | escrita | implementado | `{ groupKey, productId, dataValidade?, lote, quantidade, motivo, responsavel }` → grava `Descarte` + `Movimentacoes` e **remove a linha inteira do grupo em `Produtos`**. |
+| `MOVIMENTACAO_ESTOQUE` | escrita | **a configurar** | Usada para registrar destinos operacionais (venda normal/promocional, transferência e utilização self-service), que **não possuem rota dedicada**. Payload: campos da movimentação + `movementId`, `dataHora`, `responsavel`, `loja`. Deve inserir uma linha em `Movimentacoes` **e atualizar as quantidades do grupo em `Produtos`** — caso contrário a baixa de estoque não persiste e o frontend avisa que o registro ficou só na sessão. |
+
+### Limitações conhecidas do cenário Make atual
+
+1. **Baixa parcial de estoque não persiste**: `DESCARTAR_LOTE` remove o grupo inteiro de `Produtos` (comportamento documentado na Rota 4). Se a gerente descartar menos que o saldo total, a planilha apagará o lote completo — recomenda-se alinhar com o time do Make se baixa parcial for necessária.
+2. **Vendas e self-service não atualizam `Produtos`** até que a rota `MOVIMENTACAO_ESTOQUE` seja criada com escrita de estoque. Hoje essas ações são aplicadas só em memória com aviso ao usuário.
+3. **Decisões exigem sugestão na aba `SugestoesIA`**: produtos com `sugestaoIA_*` embutidos mas sem linha correspondente na aba podem falhar no `DECISAO_PRECO`. O frontend envia `productId`/`dataValidade`/`groupKey` para o Make poder correlacionar; se o cenário não usar esses campos, ajustar o Router para aceitar o fallback.
+4. **`precoMinimo` não é coletado no cadastro**: o formulário envia apenas `precoOriginal` + `descontoInicial`. O piso efetivo é `max(precoMinimo da planilha, 30% do preço original)` calculado no frontend e no Make.

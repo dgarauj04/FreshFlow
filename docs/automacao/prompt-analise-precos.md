@@ -1,24 +1,18 @@
 # Prompt de Precificação Dinâmica (IA) e Homologação — FreshFlow
 
-**Versão proposta:** `freshflow-precos-v1`. 
-
-**Estado:** pronto para configurar e homologar no Make; não executado contra provedor nesta etapa. O mesmo conteúdo pode ser usado com OpenAI ou Gemini, sem pressupor modelo ou credencial existente.
-
-**Provedor Definido:** Google Geminin AI
-
-**Módulo no Make:** Cenário `analisar_estoque` (geração de sugestão `PENDING`)
+- **Versão do Prompt:** `freshflow-precos-v1`
+- **Estado:** Configurado e homologado no cenário unificado do Make (Rota `ANALISAR_ESTOQUE`).
+- **Provedor Definido:** Google Gemini AI
+- **Módulo no Make:** Rota `ANALISAR_ESTOQUE` → `Google Gemini AI — Generate a response`
 
 ---
 
-## Preparação no Make
+## Preparação e Validação no Make
 
-* Uma chamada analisa **um grupo produto + validade**. O Make mantém `groupKey`, `requestId` e versão do produto no contexto da execução; a IA não cria IDs de sugestão, datas ou lotes. Isso permite usar os seis campos de saída solicitados mesmo quando um produto tem várias validades.
-
-* Antes da chamada, consultar Produtos, validar campos, calcular dias e limites em centavos e filtrar elegibilidade conforme regras presente na [arquitetura](arquitetura-make-sheets.md). Não confiar em dias ou preços enviados pela interface. 
-
-* Histórico só inclui vendas confirmadas de cobertura conhecida; se não estiver disponível, enviar `null`.
-
-* Configurar instruções abaixo como mensagem de sistema/instrução principal, conforme o conector. Enviar a entrada separadamente como JSON serializado. Usar resposta estruturada com schema quando o módulo/modelo oferecer suporte; caso contrário, solicitar JSON e validar externamente. JSON válido sozinho não garante conformidade comercial. O contrato de saída é o mesmo nos dois provedores.
+* Uma chamada analisa **um grupo produto + validade**. O Make mantém `groupKey`, `requestId` e versão do produto no contexto da execução; a IA não cria IDs de sugestão, datas ou lotes.
+* Antes da chamada, o Make lê a aba `Produtos`, trata possíveis erros de data via `Resume`, normaliza valores monetários, calcula `diasRestantes` e `limiteInferior` em centavos e filtra apenas itens elegíveis (`0 a 7 dias` com saldo `> 0` e sem sugestão `PENDING` ativa) conforme as regras da [arquitetura](arquitetura-make-sheets.md).
+* Histórico só inclui vendas confirmadas de cobertura conhecida; quando indisponível, o payload envia `null`.
+* O módulo do **Google Gemini AI** está configurado com `Response MIME Type: application/json` para garantir retorno JSON puro sem blocos Markdown. Na sequência, o módulo `Parse JSON` e um filtro numérico (`parseNumber`) validam independentemente o `status === "PENDING"`, o piso mínimo e o teto de 70% de desconto antes de gravar na aba `SugestoesIA`.
 
 ## 1. Instruções de Sistema (System Prompt)
 
@@ -61,7 +55,7 @@ Quando houver histórico, substituir `null` por um objeto contendo `inicioPeriod
 
 ---
 
-## 3. Schema de validação da resposta
+## 2. Schema de validação da resposta
 
 Adaptar a sintaxe ao subconjunto aceito pelo conector escolhido sem mudar o significado. No Make, configurar estrutura do Parse JSON e filtros complementares; o Parse JSON não substitui as regras condicionais/comerciais.
 
@@ -136,26 +130,28 @@ Adaptar a sintaxe ao subconjunto aceito pelo conector escolhido sem mudar o sign
 
 ---
 
-## 3. Roteiro de Homologação e Evidências
+## 4. Roteiro de Homologação e Evidências
 
-### 3.1 Evidências Já Validadas no Núcleo Lógico (Make)
-Foram executados testes automatizados internos nos cenários de normalização e validação comercial (`18 entradas` na cadeia de análise e `22 entradas` na cadeia de decisão), comprovando:
-* Conversão segura de valores monetários BRL e datas para formato ISO, bloqueando datas inválidas (ex.: `31/02/2026`) sem interromper o lote (`Resume`).
+### 4.1 Evidências Validadas no Make
+Foram executados testes estruturados nos fluxos de normalização, validação comercial e rotas do cenário unificado (`18 entradas` na cadeia de análise e `22 entradas` na cadeia de decisão), comprovando:
+* Conversão segura de valores monetários BRL e datas para formato ISO, bloqueando datas inválidas (ex.: `31/02/2026`) sem interromper o lote via `Error Handler — Resume`.
 * Cálculo exato do piso de 70% em centavos (ex.: produto de `R$ 20,01` bloqueia `R$ 6,00` e aceita `R$ 6,01`).
-* Bloqueio automático de itens vencidos (`diasRestantes < 0`) e itens sem estoque antes da chamada de IA.
-* Cálculo correto de status e valores para os fluxos `ACEITAR`, `REJEITAR` e `PERSONALIZAR`.
+* Bloqueio automático de itens vencidos (`diasRestantes < 0`) e itens sem estoque antes da chamada ao Gemini.
+* Execução correta das 4 rotas operacionais (`ANALISAR_ESTOQUE`, `DECISAO_PRECO`, `CADASTRAR_LOTE` com soma de quantidade e `DESCARTAR_LOTE`).
 
-### 3.2 Casos de Teste para Integração End-to-End (Sheets + Gemini)
+### 4.2 Casos de Teste Ponta a Ponta (Webhook Unificado)
 
-| ID | Cenário | Ação | Resultado Esperado |
+| ID | Cenário | Operação / Ação | Resultado Esperado |
 | :--- | :--- | :--- | :--- |
-| **CT-01** | Produto vencido (`dias < 0`) | Solicitar análise | Bloqueado antes da IA; nenhuma sugestão criada. |
-| **CT-02** | Vence amanhã (`dias = 1`) | Solicitar análise | IA retorna `PENDING` respeitando piso; preço atual inalterado até aprovação. |
-| **CT-03** | Validade distante (`dias > 15`) | Solicitar análise | Ignorado por estar fora da janela de 7 dias; sem chamada à IA. |
-| **CT-04** | Estoque zerado | Solicitar análise | Ignorado por falta de saldo; sem chamada à IA. |
-| **CT-05** | Sugestão abaixo do mínimo | Simular retorno < `precoMinimo` | Recusado pelo validador do Make; não grava em `SugestoesIA`. |
-| **CT-06** | Gerente aceita sugestão | Enviar `action: ACEITAR` | Atualiza `precoAtual`, marca `APPROVED` e registra `preco_alterado_ia` em `Movimentacoes`. |
-| **CT-07** | Gerente personaliza preço | Enviar `action: PERSONALIZAR` | Recalcula desconto, atualiza `precoAtual` e registra `preco_personalizado` em `Movimentacoes`. |
-| **CT-08** | Gerente rejeita sugestão | Enviar `action: REJEITAR` | Mantém `precoAtual`, marca `REJECTED` e registra `sugestao_rejeitada`. |
-| **CT-09** | Prevenção de duplicidade | Repetir análise com `PENDING` ativo | Retorna a sugestão existente sem acionar a IA novamente. |
-| **CT-10** | Conflito de versão | Alterar estoque/preço antes de aceitar | Bloqueia aplicação da sugestão antiga por divergência de `versao`. |
+| **CT-01** | Produto vencido (`dias < 0`) | `ANALISAR_ESTOQUE` | Bloqueado antes da IA; nenhuma sugestão criada. |
+| **CT-02** | Vence amanhã (`dias = 1`) | `ANALISAR_ESTOQUE` | Gemini retorna `PENDING` respeitando piso; preço atual inalterado até aprovação. |
+| **CT-03** | Validade distante (`dias > 15`) | `ANALISAR_ESTOQUE` | Ignorado por estar fora da janela de 7 dias; sem chamada à IA. |
+| **CT-04** | Estoque zerado | `ANALISAR_ESTOQUE` | Ignorado por falta de saldo; sem chamada à IA. |
+| **CT-05** | Sugestão abaixo do mínimo | `ANALISAR_ESTOQUE` (retorno < piso) | Recusado pelo filtro numérico após `Parse JSON`; não grava em `SugestoesIA`. |
+| **CT-06** | Gerente aceita sugestão | `DECISAO_PRECO` (`ACEITAR`) | Atualiza `precoAtual`, marca `APPROVED` e registra `preco_alterado_ia` em `Movimentacoes`. |
+| **CT-07** | Gerente personaliza preço | `DECISAO_PRECO` (`PERSONALIZAR`) | Valida limites, atualiza `precoAtual` e registra `preco_personalizado` em `Movimentacoes`. |
+| **CT-08** | Gerente rejeita sugestão | `DECISAO_PRECO` (`REJEITAR`) | Mantém `precoAtual`, marca `REJECTED` e registra `sugestao_rejeitada`. |
+| **CT-09** | Prevenção de duplicidade | Repetir `ANALISAR_ESTOQUE` com `PENDING` | Não aciona o Gemini novamente para o mesmo `groupKey`. |
+| **CT-10** | Idempotência de decisão | Repetir `DECISAO_PRECO` com mesmo `decisionId` | Bloqueado pelo filtro de consulta em `Movimentacoes` sem duplicar registro. |
+| **CT-11** | Cadastro com soma de lote | `CADASTRAR_LOTE` (mesmo nome + validade) | Soma `quantidadeInicial` em `Produtos`, anexa o lote e retorna HTTP 200 (`QUANTIDADE_SOMADA`). |
+| **CT-12** | Descarte operacional | `DESCARTAR_LOTE` | Grava na aba `Descarte`, audita em `Movimentacoes` e exclui a linha de `Produtos` (HTTP 200). |

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, AlertTriangle, ArrowRight, Minus, Plus, Trash2 } from 'lucide-react';
 import { calculateDaysRemaining } from '../../utils/rules';
+import { getProductKey } from '../../utils/sheetsMapper';
 import { formatCurrency } from '../../utils/formatters';
 
 export default function DestinationModal({
@@ -63,7 +64,7 @@ export default function DestinationModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onConfirm(product.id, selectedAction, quantity, notes);
+    onConfirm(getProductKey(product), selectedAction, quantity, notes);
     onClose();
   };
 

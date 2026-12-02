@@ -24,13 +24,13 @@ export default function KpiCard({
           </div>
 
           <div className="mt-2 text-3xl font-bold tracking-tight text-white tabular-nums">
-            {formatCurrency(kpis.desperdicioEvitadoValor || 2847.60)}
+            {formatCurrency(kpis.desperdicioEvitadoValor || 0)}
           </div>
         </div>
 
         <div className="mt-4 flex items-center justify-between">
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#D9ED92] text-[#184E77]">
-            ▲ 12% vs. semana anterior
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-white/20 text-white">
+            Semana corrente
           </span>
 
           {/* Sparkline mini-gráfico vetorial */}
@@ -59,11 +59,11 @@ export default function KpiCard({
           </div>
 
           <div className="mt-2 text-3xl font-bold tracking-tight text-[#184E77] tabular-nums">
-            {kpis.alimentosRecuperadosQtd || 412} un.
+            {kpis.alimentosRecuperadosQtd || 0} un.
           </div>
 
           <p className="mt-1 text-xs font-medium text-[#168AAD]">
-            {formatCurrency(kpis.desperdicioEvitadoValor || 2847.60)} em valor comercial recuperado
+            {formatCurrency(kpis.desperdicioEvitadoValor || 0)} em valor comercial recuperado
           </p>
         </div>
 
@@ -147,7 +147,7 @@ export default function KpiCard({
         </div>
 
         <p className="text-xs text-[#475569] border-t border-[#F1F5F9] pt-2 mt-2">
-          Economia potencial estimada: <strong className="text-[#34A0A4]">{formatCurrency(kpis.potencialIaEconomia || 412.30)}</strong>
+          Economia potencial estimada: <strong className="text-[#34A0A4]">{formatCurrency(kpis.potencialIaEconomia || 0)}</strong>
         </p>
       </div>
     );

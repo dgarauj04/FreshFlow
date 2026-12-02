@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Search, Plus, Menu, X, ChevronDown, FileSpreadsheet, ExternalLink } from 'lucide-react';
-import { GOOGLE_SHEETS_URL } from '../../services/api';
+import { Search, Plus, Menu, X, ChevronDown, FileSpreadsheet, ExternalLink, Database, AlertTriangle, RefreshCw } from 'lucide-react';
+import { VITE_GOOGLE_SHEETS_URL } from '../../services/api';
 
 export default function Header({
   activeTab,
@@ -10,6 +10,11 @@ export default function Header({
   onSearchChange,
   onOpenLotModal,
   onOpenMobileMenu,
+  dataSource,
+  dataError,
+  isDemoMode,
+  refreshing,
+  onRefreshData,
 }) {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
@@ -36,7 +41,7 @@ export default function Header({
       role="banner"
     >
       {/* ── Linha principal ── */}
-      <div className="h-14 md:h-16 px-4 md:px-6 flex items-center justify-between gap-3">
+      <div className="h-14 md:h-16 px-2 md:px-4 flex items-center justify-between gap-3">
 
         {/* ESQUERDA: Hambúrguer (mobile) + Breadcrumb */}
         <div className="flex items-center gap-2 min-w-0">
@@ -49,17 +54,6 @@ export default function Header({
           >
             <Menu className="w-5 h-5" />
           </button>
-
-          {/* Breadcrumb */}
-          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm min-w-0">
-            <span className="text-[#94A3B8] font-medium hidden sm:inline whitespace-nowrap">
-              FreshFlow
-            </span>
-            <span className="text-[#CBD5E1] hidden sm:inline">/</span>
-            <span className="text-[#184E77] font-semibold truncate">
-              {tabTitles[activeTab] || 'Painel'}
-            </span>
-          </nav>
         </div>
 
         {/* CENTRO: Busca (desktop) + Filtro de categoria (desktop) */}
@@ -138,20 +132,20 @@ export default function Header({
           </div>
         </div>
 
-        {/* DIREITA: Atalho Sheets + Ícone de busca mobile + botão cadastrar */}
+        {/* DIREITA: badge de fonte de dados + atalho Sheets + busca mobile + cadastrar */}
         <div className="flex items-center gap-2 flex-shrink-0">
-          {/* Botão de Atalho Google Sheets */}
-          <a
-            href={GOOGLE_SHEETS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="h-9 px-2.5 sm:px-3 bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#184E77] font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors shadow-xs"
-            title="Abrir Banco de Dados Oficial no Google Sheets"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-[#107C41] flex-shrink-0" />
-            <span className="hidden sm:inline whitespace-nowrap">Google Sheets</span>
-            <ExternalLink className="w-3 h-3 text-[#94A3B8] hidden sm:inline" />
-          </a>
+          {onRefreshData && (
+            <button
+              type="button"
+              onClick={onRefreshData}
+              disabled={refreshing}
+              className="h-9 w-9 flex items-center justify-center bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#184E77] rounded-lg transition-colors disabled:opacity-50"
+              title="Recarregar dados da planilha"
+              aria-label="Recarregar dados"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+          )}
 
           {/* Busca mobile — toggle */}
           <button

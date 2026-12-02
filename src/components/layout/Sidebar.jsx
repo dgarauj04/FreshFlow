@@ -13,7 +13,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import logoFreshFlow from '../../assets/freshflow-logo.png';
-import { GOOGLE_SHEETS_URL } from '../../services/api';
+import { VITE_GOOGLE_SHEETS_URL } from '../../services/api';
 
 export default function Sidebar({
   activeTab,
@@ -153,7 +153,7 @@ export default function Sidebar({
           {!isCollapsed ? (
             <div className="px-3 pb-2">
               <a
-                href={GOOGLE_SHEETS_URL}
+                href={VITE_GOOGLE_SHEETS_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-between p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs text-[#E2F0F7] transition-all group shadow-xs"
@@ -178,7 +178,7 @@ export default function Sidebar({
           ) : (
             <div className="flex justify-center pb-2">
               <a
-                href={GOOGLE_SHEETS_URL}
+                href={VITE_GOOGLE_SHEETS_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/15 flex items-center justify-center text-[#D9ED92] transition-colors relative group"
@@ -331,7 +331,7 @@ export default function Sidebar({
         <div>
           <div className="px-3 pb-2">
             <a
-              href={GOOGLE_SHEETS_URL}
+              href={VITE_GOOGLE_SHEETS_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center justify-between p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs text-[#E2F0F7] transition-all group"

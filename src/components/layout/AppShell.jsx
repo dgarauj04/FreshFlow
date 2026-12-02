@@ -14,6 +14,11 @@ export default function AppShell({
   onOpenLotModal,
   toasts,
   onDismissToast,
+  dataSource,
+  dataError,
+  isDemoMode,
+  refreshing,
+  onRefreshData,
   children,
 }) {
   // Controla o drawer mobile (overlay deslizante)
@@ -74,6 +79,11 @@ export default function AppShell({
           onSearchChange={onSearchChange}
           onOpenLotModal={onOpenLotModal}
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
+          dataSource={dataSource}
+          dataError={dataError}
+          isDemoMode={isDemoMode}
+          refreshing={refreshing}
+          onRefreshData={onRefreshData}
         />
 
         {/* Conteúdo rolável */}

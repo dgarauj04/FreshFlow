@@ -2,11 +2,11 @@ import React from 'react';
 import { formatCurrency } from '../../utils/formatters';
 
 export default function RecoverySummary({ kpis }) {
-  const taxa = kpis.taxaAproveitamento || 91;
-  const valRecuperado = kpis.desperdicioEvitadoValor || 2847.60;
-  const qtdRecuperada = kpis.alimentosRecuperadosQtd || 412;
-  const valDescartado = kpis.descartadosValor || 281.40;
-  const qtdDescartada = kpis.descartadosQtd || 23;
+  const taxa = kpis?.taxaAproveitamento ?? 0;
+  const valRecuperado = kpis?.desperdicioEvitadoValor ?? 0;
+  const qtdRecuperada = kpis?.alimentosRecuperadosQtd ?? 0;
+  const valDescartado = kpis?.descartadosValor ?? 0;
+  const qtdDescartada = kpis?.descartadosQtd ?? 0;
 
   return (
     <div className="bg-white p-5 rounded-xl border border-[#E2E8F0] shadow-card">
@@ -16,7 +16,7 @@ export default function RecoverySummary({ kpis }) {
             Recuperados vs. Descartados
           </h3>
           <p className="text-xs text-[#94A3B8]">
-            Semana de 11/11/2026 a 17/11/2026
+            Histórico consolidado das movimentações registradas
           </p>
         </div>
 
