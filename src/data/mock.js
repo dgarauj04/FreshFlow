@@ -1,9 +1,6 @@
 import { getTodaySaoPaulo, addDaysToISODate } from '../utils/rules';
 
-// Cenário de demonstração foi desenhado em torno de 17/11/2026.
-// Deslocamos todas as datas do mock pela diferença para "hoje"
-// (America/Sao_Paulo), mantendo a demo sempre coerente com a data atual.
-const SCENARIO_REFERENCE = '2026-11-17';
+const SCENARIO_REFERENCE = '2026-11-27';
 const MOCK_DAY_SHIFT = Math.round(
   (new Date(getTodaySaoPaulo() + 'T00:00:00Z') - new Date(SCENARIO_REFERENCE + 'T00:00:00Z')) /
     86400000
